@@ -7,7 +7,7 @@
 //  스푼 앱 안 창(아이폰 WKWebView · 갤럭시 WebView)에서 먼저 잘 보이게: 장면이 맨 위에 폭 가득(세로 화면은 세로 장면), 바로 아래 보스 이름·상태·소리 단추가
 //  스크롤 없이 한눈에. 틀·상자 없음, 어두운 바탕. 소리는 처음엔 꺼짐 — 켤 때 음악을 받고 "방송 소리와 겹칠 수 있어요" 한 줄.
 //  장면 모듈(kiugi/s2/battle/battle-scene.js — 먼치킨 저장소에서 옮김)과 그림·음악은 이 화면에서만 받는다. 이름표는 키우기 아이디의 # 앞만.
-import { h, icon } from '../lib/dom.js';
+import { h, icon, lines } from '../lib/dom.js';
 import { kiugiApi } from '../api.js';
 import { EMPTY_BOSS, emptyLines, GONE_BOSS, BROKEN_BOSS, SOUND_NOTE, LIST_POLL_MS, OTHERS_POLL_MS, NEXT_MS, FAIL_RETRY_MS, LOAD_RETRY_MAX, waitPollMs, waitWords, failWaitMs, loadRetryPlan, listOf, phaseText, djText, bossText, joinedText, pickFight, watchPlan, bestClock, sceneQuality, nameOf, playWithSound } from '../lib/boss-core.js';
 import { unlockAudio, lockAudio } from '../lib/sound-unlock.js';
@@ -63,7 +63,7 @@ function listPage(root, app) {
   const list = h('ul', { class: 'bl-list', 'aria-label': '지금 보스전' }), note = h('p', { class: 'note bl-note', role: 'status' });
   const body = h('div', { class: 'bl-body', 'aria-live': 'polite' }, h('p', { class: 'note' }, '불러오는 중…'));
   const main = h('main', { id: 'main', class: 'bl', tabindex: '-1' },
-    h('div', { class: 'bl-head' }, h('h1', { class: 'bl-title' }, ogre(), '지금 보스전'), h('p', null, '방송에 보스가 나오면 여기에 떠요. 누르면 싸움을 바로 구경해요.')),
+    h('div', { class: 'bl-head' }, h('h1', { class: 'bl-title' }, ogre(), '지금 보스전'), lines(h('p', null, '방송에 보스가 나오면 여기에 떠요. 누르면 싸움을 바로 구경해요.'))),
     body, note);
   root.replaceChildren(...nightTop(app), main, siteFoot(app, '보스전에는 방송 이름과 청취자가 만든 키우기 아이디·몬스터만 보여요.'));
   document.title = `지금 보스전 · ${BRAND}`;

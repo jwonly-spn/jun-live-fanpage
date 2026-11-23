@@ -27,6 +27,47 @@ export function append(el, children) {
   return el;
 }
 
+// 읽기 좋은 줄바꿈(2026-11-23 사용자 "글들이 너무 다 줄바꿈 없이 난해해 보여"): 글 내용은 그대로 두고 보이는 줄만 나눈다(모양은 styles.css .ln · .ph).
+//  lines(el): 문장마다 새 줄(span.ln). 띄어쓰기를 빼고 10자보다 짧은 문장(예: "되찾을 때까지요.")은 앞 문장 줄에 붙인다.
+//   문장 사이 띄어쓰기는 글자로 남겨 두어 복사·화면 읽기 프로그램에는 예전과 같은 글이다. 문장이 하나뿐이면 손대지 않는다.
+//   글 사이에 낀 요소(<code> 등)는 그 문장 줄에 그대로 들어간다.
+//   (문장이 하나여도) 짧은 괄호 덧말(20자 안 — 「(12월 n일 = n일째 보스).」)은 뒤 조사·마침표까지 한 묶음(ph) — 괄호 안에서 줄이 바뀌지 않게.
+//   더 긴 괄호는 닫는 괄호 바로 뒤 조사만 앞 낱말과 한 묶음(「…25%)가」 · 「…중」으로」) — 브라우저가 「)」 와 「가」 사이에서 줄을 바꾸던 것.
+const SENTENCE_END = /(?<=[.!?])\s+(?=\S)/, SHORT_SENTENCE = 10;
+const KEEP = /(\([^()\s][^()]{0,18}\)[가-힣]*[.,!?]?|\S*[)」』][가-힣]+)/; // 나눈 조각 중 홀수 번째가 묶음
+const glued = (t) => t.split(KEEP).map((s, i) => (!s ? null : i % 2 ? ph(s) : document.createTextNode(s))).filter(Boolean);
+export function lines(el) {
+  const groups = [[]];
+  let glue = false;
+  for (const node of [...el.childNodes]) {
+    if (node.nodeType !== 3) { groups.at(-1).push(node); continue; }
+    node.data.split(SENTENCE_END).forEach((t, i) => {
+      if (i) groups.push([]);
+      if (!t) return;
+      const parts = glued(t);
+      if (parts.some((p) => p.nodeType !== 3)) glue = true;
+      groups.at(-1).push(...parts);
+    });
+  }
+  const out = [];
+  for (const g of groups) {
+    const size = g.reduce((n, x) => n + x.textContent.replace(/\s/g, '').length, 0);
+    if (out.length && size < SHORT_SENTENCE) out.at(-1).push(document.createTextNode(' '), ...g);
+    else if (g.length) out.push(g);
+  }
+  if (out.length < 2) { if (glue) el.replaceChildren(...out.flat()); return el; }
+  el.replaceChildren(...out.flatMap((g, i) => (i ? [' ', h('span', { class: 'ln' }, g)] : [h('span', { class: 'ln' }, g)])));
+  return el;
+}
+//  ph(...): 함께 읽는 말 묶음(span.ph) — 줄이 모자라면 묶음째 다음 줄로 넘어간다(묶음이 한 줄보다 길 때만 그 안에서 바뀐다).
+export const ph = (...children) => h('span', { class: 'ph' }, ...children);
+//  dots(text): "가 · 나 · 다" 처럼 가운뎃점으로 이은 글을 묶음마다 ph 로 — 줄은 「·」 뒤에서만 바뀐다(「·」 로 시작하는 줄이 없다). 이은 곳이 없으면 글 그대로.
+export function dots(text, sep = ' · ') {
+  const parts = String(text ?? '').split(sep);
+  if (parts.length < 2) return String(text ?? '');
+  return parts.flatMap((p, i) => (i < parts.length - 1 ? [ph(p + sep.trimEnd()), ' '] : [ph(p)]));
+}
+
 // 아이콘(고정 모양만). filled: 속을 채운 모양(하트 등)
 const ICONS = {
   share: ['M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7', 'M12 3v12', 'M7 8l5-5 5 5'],

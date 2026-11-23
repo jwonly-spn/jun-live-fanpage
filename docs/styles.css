@@ -36,7 +36,7 @@
 }
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; background: var(--bg); color: var(--text); scroll-padding-top: calc(var(--head-h) + 16px); }
-body { margin: 0; min-height: 100vh; font-family: var(--font); font-size: 15px; line-height: 1.6; letter-spacing: -.01em; background: var(--bg); color: var(--text); word-break: keep-all; overflow-wrap: anywhere; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; overflow-x: hidden; }
+body { margin: 0; min-height: 100vh; font-family: var(--font); font-size: 15px; line-height: 1.6; letter-spacing: -.01em; background: var(--bg); color: var(--text); word-break: keep-all; overflow-wrap: break-word; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; overflow-x: hidden; }
 img { max-width: 100%; }
 button, input { font: inherit; color: inherit; letter-spacing: inherit; }
 button { cursor: pointer; }
@@ -49,6 +49,16 @@ a { color: inherit; }
 .boot, .boot-error { padding: 48px 20px; text-align: center; color: var(--text-2); }
 [hidden] { display: none !important; }
 main { display: block; outline: none; }
+
+/* ---------- 읽기 좋은 줄바꿈(2026-11-23 — 예고·시즌 2 화면 함께) ----------
+   · 낱말은 통째로(keep-all) — 한 줄보다 긴 낱말만 넘칠 때 그 안에서 끊는다(break-word: 예전 anywhere 는 좁은 칸의 크기 계산에도 끼어 칸이 낱말보다 좁아질 수 있었다).
+   · 제목은 줄 길이를 고르게(balance), 글은 끝줄에 낱말 하나만 남지 않게(pretty). 모르는 브라우저는 예전처럼 줄을 바꾼다.
+   · .ln = 문장 한 줄(lib/dom.js lines — 문장마다 새 줄, 줄 사이 조금 띄움) · .ph = 함께 읽는 말 묶음(lib/dom.js ph·dots — 묶음째 다음 줄로) */
+h1, h2, h3, h4, .sec-title { text-wrap: balance; }
+p, li, figcaption, small, .note { text-wrap: pretty; }
+.ln { display: block; }
+.ln + .ln { margin-top: .4em; }
+.ph { display: inline-block; }
 
 /* ---------- 작은 조각 ---------- */
 .note { margin: 0; font-size: 13px; color: var(--text-2); }

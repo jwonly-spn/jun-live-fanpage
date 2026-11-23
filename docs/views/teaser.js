@@ -3,7 +3,7 @@
 //  2026-11-16 화면 점검 고침: 냥 삭제 안내를 시즌 1 기록 칸 맨 앞으로 · 영어 꾸밈 글을 한글로(남은 시간 일·시간·분·초) · 지도 소식·예시 표시는 지도 그림 밖으로.
 //  2026-11-19 정보 조금 풀기: 보스전 칸에 키우기.com 생중계 예시 장면(진짜 장면 모듈 — lib/teaser-boss.js) · 도감은 속성마다 1단계 한 마리와 보스 그림자를 먼저 공개.
 //  글은 모두 textContent(h·svg 도우미)로만 넣는다. 예시 이름은 모두 지어낸 것.
-import { h } from '../lib/dom.js';
+import { h, lines, ph } from '../lib/dom.js';
 import { countdown, readStats } from '../lib/teaser-time.js';
 import { startMap } from '../lib/teaser-map.js';
 import { startBossDemo } from '../lib/teaser-boss.js';
@@ -65,7 +65,8 @@ function hero() {
         h('p', { class: 'tz-open' }, h('time', { datetime: '2026-12-01T00:00:00+09:00' }, '2026. 12. 01 00:00'), h('span', {}, '한국 시각 오픈')),
         h('p', { class: 'tz-started', role: 'status', hidden: true }, '시즌 2가 시작됐어요'),
         // 청취자가 할 일 한 줄(예고 글에 이미 있는 명령만)
-        h('p', { class: 'tz-how' }, '12월 1일부터 먼치킨을 쓰는 DJ 방송 채팅에 ', h('code', {}, '!산책'), '을 치면 시작해요.'),
+        //  (휴대폰 폭에서는 「!산책을 치면 시작해요.」 를 한 묶음으로 — 2026-11-23 줄바꿈)
+        h('p', { class: 'tz-how' }, '12월 1일부터 먼치킨을 쓰는 DJ 방송 채팅에 ', ph(h('code', {}, '!산책'), '을 치면 시작해요.')),
         h('div', { class: 'tz-cta' },
           h('a', { class: 'tz-btn tz-btn-gold', href: '#preview' }, '시즌 2 미리 보기'),
           h('a', { class: 'tz-btn tz-btn-ghost', href: '#season-one' }, '시즌 1 기록'))),
@@ -85,13 +86,13 @@ function hero() {
 // 칸 머리: 번호 + 한글 이름(예전 영어 머리글) · 제목 · 한 줄 설명
 const head = (no, label, title, sub) => h('header', { class: 'tz-head' },
   h('p', { class: 'tz-chapter' }, h('b', {}, no), h('span', {}, label)),
-  h('h2', {}, title), sub ? h('p', { class: 'tz-head-sub' }, sub) : null);
+  h('h2', {}, title), sub ? lines(h('p', { class: 'tz-head-sub' }, sub)) : null);
 
 // 청취자에게 직접 손해가 되는 안내(냥 삭제)는 시즌 1 기록 칸 맨 앞에(예전엔 페이지 맨 아래)
 function resetNote() {
   return h('aside', { class: 'tz-reset', 'aria-label': '시즌 전환 안내' },
     h('b', { 'aria-hidden': 'true' }, '!'),
-    h('div', {}, h('strong', {}, '꼭 알아 두세요'), h('p', {}, '시즌 1에 모아 둔 냥은 시즌 2가 시작되면 전부 삭제돼요. 아이디는 그대로 이어져요.')));
+    h('div', {}, h('strong', {}, '꼭 알아 두세요'), lines(h('p', {}, '시즌 1에 모아 둔 냥은 시즌 2가 시작되면 전부 삭제돼요. 아이디는 그대로 이어져요.'))));
 }
 
 function records() {
@@ -121,7 +122,7 @@ export function oldNote(pathname = location.pathname, storage = (() => { try { r
   return h('aside', { class: 'tz-oldnote', 'aria-labelledby': 'oldnote-title' },
     h('div', { class: 'tz-oldnote-in' },
       h('strong', { id: 'oldnote-title' }, OLD_NOTE_TITLE),
-      h('p', {}, OLD_NOTE_TEXT),
+      lines(h('p', {}, OLD_NOTE_TEXT)),
       ids.length ? h('p', { class: 'tz-oldnote-me' },
         h('span', {}, '이 브라우저에 저장한 내 아이디'),
         ...ids.slice(0, OLD_NOTE_IDS).map((id) => h('b', {}, id)),
@@ -140,7 +141,7 @@ function bossArt() {
         h('source', { media: '(max-width: 639px)', srcset: asset('boss-demo-m.png'), width: '360', height: '640' }),
         h('img', { src: asset('boss-demo.png'), alt: '', width: '640', height: '360', loading: 'lazy', decoding: 'async' })),
       h('div', { class: 'tz-bv-stage' })),
-    h('figcaption', {}, h('span', {}, '12월 1일부터 키우기.com에서 이렇게 실시간으로 볼 수 있어요. 지어낸 이름으로 만든 예시예요.'),
+    h('figcaption', {}, lines(h('span', {}, '12월 1일부터 키우기.com에서 이렇게 실시간으로 볼 수 있어요. 지어낸 이름으로 만든 예시예요.')),
       h('button', { class: 'tz-war-toggle tz-bv-toggle', type: 'button', 'aria-pressed': 'false' }, '움직임 멈추기')));
 }
 
@@ -170,7 +171,7 @@ function previews() {
       h('div', { class: 'tz-f-copy' },
         h('p', { class: 'tz-f-no' }, '영지전'),
         h('h3', {}, '청취자들의 도파민을 책임질 영지전.'),
-        h('p', {}, 'DJ와 DJ가 냥을 걸고 정면으로 붙어요. 이긴 쪽은 진 DJ 땅을 떼어 가요. 빼앗긴 땅은 지도에 「지배 중」으로 남아요. 되찾을 때까지요.'),
+        lines(h('p', {}, 'DJ와 DJ가 냥을 걸고 정면으로 붙어요. 이긴 쪽은 진 DJ 땅을 떼어 가요. 빼앗긴 땅은 지도에 「지배 중」으로 남아요. 되찾을 때까지요.')),
         h('ul', { class: 'tz-points' },
           h('li', {}, h('b', {}, '가위바위보 · 하나빼기'), '판마다 무작위 게임, 가끔은 몬스터 대전'),
           h('li', {}, h('b', {}, '판돈이 클수록'), '더 많은 땅이 걸려요'),
@@ -191,7 +192,7 @@ function previews() {
       h('div', { class: 'tz-f-copy' },
         h('p', { class: 'tz-f-no' }, '보스전'),
         h('h3', {}, '최애 DJ에게 영광을 가져다줄 보스전.'),
-        h('p', {}, '방송을 켜고 30분 뒤부터 30분마다 보스가 나타나요. 청취자들의 몬스터가 한꺼번에 덤비고, 전투는 채팅과 키우기.com에서 생중계돼요. 쓰러뜨리면 DJ 땅이 넓어지고, 지면 줄어들어요. 사람이 적으면 버프를 받아요.'),
+        lines(h('p', {}, '방송을 켜고 30분 뒤부터 30분마다 보스가 나타나요. 청취자들의 몬스터가 한꺼번에 덤비고, 전투는 채팅과 키우기.com에서 생중계돼요. 쓰러뜨리면 DJ 땅이 넓어지고, 지면 줄어들어요. 사람이 적으면 버프를 받아요.')),
         h('ul', { class: 'tz-points' },
           h('li', {}, h('b', {}, '30분마다 한 번'), '2시간 방송이면 3번, 날마다 세져요'),
           h('li', {}, h('b', {}, '약점 속성'), '보스의 약점을 찌르면 피해가 1.5배'),
@@ -208,7 +209,7 @@ function previews() {
       h('div', { class: 'tz-f-copy' },
         h('p', { class: 'tz-f-no' }, '몬스터'),
         h('h3', {}, '산책길에서 만난 몬스터, 끝까지 키워요.'),
-        h('p', {}, '방송 채팅에 ', h('code', {}, '!산책'), '을 치면 길에서 야생 몬스터를 만나요. 데려간 몬스터는 경험치를 모아 세 번 모습이 바뀌어요. 냥으로도 경험치를 살 수 있어요.'),
+        lines(h('p', {}, '방송 채팅에 ', h('code', {}, '!산책'), '을 치면 길에서 야생 몬스터를 만나요. 데려간 몬스터는 경험치를 모아 세 번 모습이 바뀌어요. 냥으로도 경험치를 살 수 있어요.')),
         h('ol', { class: 'tz-evo', 'aria-label': '1단계에서 3단계까지 진화' }, [1, 2, 3].map((n) => h('li', {}, h('span', { class: `tz-egg tz-egg-${n}`, 'aria-hidden': 'true' }, '?'), h('b', {}, `${n}단계`))))),
       h('div', { class: 'tz-f-art' },
         chat('!산책 (예시)', [
@@ -224,7 +225,7 @@ function previews() {
         // 고리와 같은 차례(앞이 뒤에 강해요) — › 는 읽지 않고, 읽는 프로그램에는 「강한 차례」로
         h('p', { class: 'tz-element-list' }, h('span', { class: 'sr-only' }, '강한 차례: '),
           RING.map(([, name], i) => [i ? h('span', { class: 'tz-el-arrow', 'aria-hidden': 'true' }, '›') : null, h('span', {}, name)])),
-        h('p', {}, '화살표 방향으로 강해요. 상대 약점을 찌르면 1.5배, 거꾸로면 약해져요. 보스도, 영지전 몬스터 대전도 속성을 알면 이겨요.')),
+        lines(h('p', {}, '화살표 방향으로 강해요. 상대 약점을 찌르면 1.5배, 거꾸로면 약해져요. 보스도, 영지전 몬스터 대전도 속성을 알면 이겨요.'))),
       ringArt()),
     dex());
 }
@@ -237,8 +238,9 @@ function dex() {
   const el = (type) => ELEMENTS.find((e) => e[0] === type);
   return h('div', { class: 'tz-dex' },
     h('div', { class: 'tz-dex-head' }, h('p', { class: 'tz-f-no' }, '도감'),
-      h('h3', {}, `${DEX_COUNT.species}종 몬스터 × ${DEX_COUNT.stages}단계, 그리고 보스 ${DEX_COUNT.bosses}.`),
-      h('p', {}, '속성마다 한 마리씩 먼저 공개해요. 진화한 모습과 나머지 몬스터는 12월 1일에 만나요.')),
+      // 제목은 「…단계,」 뒤에서만 줄이 바뀐다(휴대폰에서 「6.」 만 다음 줄에 남던 것 — 2026-11-23)
+      h('h3', {}, ph(`${DEX_COUNT.species}종 몬스터 × ${DEX_COUNT.stages}단계,`), ' ', ph(`그리고 보스 ${DEX_COUNT.bosses}.`)),
+      lines(h('p', {}, '속성마다 한 마리씩 먼저 공개해요. 진화한 모습과 나머지 몬스터는 12월 1일에 만나요.'))),
     h('ul', { class: 'tz-dex-grid' }, DEX_FIRST.map(([type, sp, name]) => h('li', { class: `tz-card tz-${type}` },
       h('span', { class: 'tz-card-tag' }, elementIcon(el(type), 16), `${el(type)[1]} 속성`),
       h('div', { class: 'tz-card-art' }, h('img', { src: s2art(`monster_${sp}_1.webp`), alt: '', width: '256', height: '256', loading: 'lazy', decoding: 'async' })),
@@ -246,7 +248,7 @@ function dex() {
       h('ol', { class: 'tz-card-next', 'aria-label': '2단계와 3단계 모습은 12월 1일 공개' },
         [2, 3].map((n) => h('li', {}, h('i', { 'aria-hidden': 'true' }, '?'), `${n}단계`)))))),
     h('div', { class: 'tz-bossdex' },
-      h('div', { class: 'tz-bossdex-head' }, h('h4', {}, `보스 ${DEX_COUNT.bosses}`), h('p', {}, '그림자와 속성만 먼저 공개해요. 이름은 12월 1일에 밝혀져요.')),
+      h('div', { class: 'tz-bossdex-head' }, h('h4', {}, `보스 ${DEX_COUNT.bosses}`), lines(h('p', {}, '그림자와 속성만 먼저 공개해요. 이름은 12월 1일에 밝혀져요.'))),
       h('ul', { class: 'tz-boss-grid' }, ELEMENTS.map((e) => h('li', { class: `tz-bcard tz-${e[0]}` },
         h('div', { class: 'tz-bcard-art', 'aria-hidden': 'true' }, h('img', { src: asset(`boss-shadow-${e[0]}.png`), alt: '', width: '240', height: '240', loading: 'lazy', decoding: 'async' })),
         h('p', {}, h('span', { class: 'tz-card-tag' }, elementIcon(e, 16), `${e[1]} 속성`), h('strong', {}, h('span', { class: 'sr-only' }, '이름 비공개'), h('span', { 'aria-hidden': 'true' }, '???'))))))));
@@ -260,7 +262,7 @@ function prize() {
         h('b', {}, '1')),
       h('p', { class: 'tz-chapter' }, h('b', {}, '03'), h('span', {}, '시즌 보상')),
       h('h2', { id: 'prize-title' }, h('span', { class: 'tz-prize-label' }, '1등 DJ 보상'), h('span', { class: 'tz-prize-main' }, '먼치킨 1달 이용권 + ', h('strong', {}, '486', h('small', {}, '스푼')))),
-      h('p', {}, '12월 31일 23:59, 대륙에서 가장 넓은 땅을 가진 DJ에게 드려요.'),
+      h('p', {}, '12월 31일 23:59, ', ph('대륙에서 가장 넓은 땅을 가진 DJ에게 드려요.')),
       h('ol', { class: 'tz-schedule' },
         h('li', {}, h('b', {}, '12.01 00:00'), h('span', {}, '시즌 2 시작 · 모두 기지 1%에서')),
         h('li', {}, h('b', {}, '12월 한 달'), h('span', {}, '보스전 · 영지전으로 땅 넓히기')),
@@ -276,7 +278,7 @@ export function renderTeaser(root, { now = () => Date.now(), onStart = null } = 
       h('a', { class: 'tz-brand', href: '#main', 'aria-label': '키우기.com 처음으로' }, h('i', { 'aria-hidden': 'true' }), '키우기', h('small', {}, '.com')),
       h('span', { class: 'tz-edition' }, h('b', {}, '시즌 2'), '몬스터 영토전')),
     h('main', { id: 'main', tabindex: '-1' }, oldNote(), hero(), records(), previews(), prize()),
-    h('footer', { class: 'tz-footer' }, h('strong', {}, '키우기.com'), h('p', {}, UNOFFICIAL), h('p', {}, DISCLAIMER), h('small', {}, '먼치킨과 함께하는, 우리의 다음 모험.')));
+    h('footer', { class: 'tz-footer' }, h('strong', {}, '키우기.com'), h('p', {}, UNOFFICIAL), lines(h('p', {}, DISCLAIMER)), h('small', {}, '먼치킨과 함께하는, 우리의 다음 모험.')));
 
   const timeParts = root.querySelectorAll('[data-time]');
   const timer = root.querySelector('.tz-countdown');

@@ -1,7 +1,7 @@
 // 화면 공통 조각: 사이트 이름, 맨 위(공지 · 비공식 한 줄 · 머리줄), 바닥글, 칸 제목, 사이트 안 링크, 불러오기 표시, 오류 상자, 공유.
 // 모습(2026-11-15 시즌 2 "몬스터 영토전"): 오래된 지도 종이 같은 바탕 · 먹색 글 · 붉은 밤색 강조 하나. 지도는 밝은·어두운 화면 모두 같은 종이 색.
 // 모양은 styles.css. style 속성은 쓰지 않는다(보안 규칙).
-import { h, icon, toast, copyText } from '../lib/dom.js';
+import { h, icon, toast, copyText, lines } from '../lib/dom.js';
 
 // 사이트 이름(2026-10-08 사용자: "스푼 DJ 키우기" + 맨 위·아래에 비공식 표시)
 export const BRAND = '스푼 DJ 키우기';
@@ -76,7 +76,7 @@ export function nightTop(app) {
 }
 
 // 바닥글: 사이트 이름·바로 가기 · 그 페이지의 안내 줄 · 비공식 안내
-export function siteFoot(app, ...lines) {
+export function siteFoot(app, ...notes) {
   return h('footer', { class: 'fp-foot' },
     h('div', { class: 'fp-foot-in' },
       h('div', { class: 'fp-foot-top' },
@@ -85,8 +85,8 @@ export function siteFoot(app, ...lines) {
           ilink(app.link({ name: 'home' }), null, '영토 지도'),
           ilink(app.link({ name: 'boss' }), null, '지금 보스전'),
           ilink(app.link({ name: 'dex' }), null, '몬스터 도감'))),
-      ...lines.filter(Boolean).map((t) => h('p', { class: 'fp-foot-note' }, t)),
-      h('p', { class: 'fp-foot-legal' }, DISCLAIMER)));
+      ...notes.filter(Boolean).map((t) => lines(h('p', { class: 'fp-foot-note' }, t))),
+      lines(h('p', { class: 'fp-foot-legal' }, DISCLAIMER))));
 }
 
 // 칸 제목 줄: 제목 · 한 줄 설명 · 오른쪽(링크 등)
@@ -94,7 +94,7 @@ export function secHead(title, sub = '', action = null, { id = null, level = 'h2
   return h('div', { class: 'kg-sec-head' },
     h('div', { class: 'kg-sec-titles' },
       h(level, { class: 'sec-title', id }, title),
-      sub ? h('p', null, sub) : null),
+      sub ? lines(h('p', null, sub)) : null),
     action);
 }
 
@@ -104,7 +104,7 @@ export function loading(text = '불러오는 중…') {
 
 export function errorBox(message, retry) {
   return h('div', { class: 'error-box', role: 'alert' },
-    h('p', null, message),
+    lines(h('p', null, message)),
     retry ? h('button', { type: 'button', class: 'btn btn-line', onclick: retry }, '다시 해 보기') : null);
 }
 

@@ -3,7 +3,7 @@
 //  주소 ?id=밤톨#먼치 로 오면 그 청취자가 데려간 몬스터는 색, 아직 못 만난 몬스터(또는 아직 닿지 않은 단계)는 그림자로.
 //  못 만난 몬스터의 설화는 보여 주지 않고("만나면 설화를 볼 수 있어요"), 만난 몬스터도 닿지 않은 단계의 도감 글은 "???".
 //  보스는 데려가는 몬스터가 아니라서 늘 그대로 보인다.
-import { h, icon } from '../lib/dom.js';
+import { h, icon, lines } from '../lib/dom.js';
 import { kiugiApi } from '../api.js';
 import { ID_QUERY, cleanId } from '../lib/route.js';
 import { TYPES, RING, STAGE_EXP, beatenBy, metOf, typeLabel, walkCommand } from '../lib/monsters.js';
@@ -26,7 +26,7 @@ export async function renderDex(root, app, route) {
     h('header', { class: 's2-page-head' },
       h('p', { class: 's2-eyebrow' }, '키우기 시즌 2 · 몬스터 영토전'),
       h('h1', { class: 's2-page-title' }, DEX_TITLE),
-      h('p', { class: 's2-page-sub' }, `몬스터 ${species.length}종 × 3단계 + 보스 ${bosses.length}마리 · 속성은 6가지예요.${rare ? ` 그중 ${rare}종은 드문 몬스터예요.` : ''}`)),
+      lines(h('p', { class: 's2-page-sub' }, `몬스터 ${species.length}종 × 3단계 + 보스 ${bosses.length}마리 · 속성은 6가지예요.${rare ? ` 그중 ${rare}종은 드문 몬스터예요.` : ''}`))),
     who, intro ? introSection(intro) : null, body);
   paint(null);
   if (!id) { who.replaceChildren(idForm(app)); return; }
@@ -36,13 +36,13 @@ export async function renderDex(root, app, route) {
     const list = (r.results || []).filter((p) => p && Array.isArray(p.monsters));
     const person = list.find((p) => cleanId(p.id) === id) || (list.length === 1 ? list[0] : null);
     if (!person) {
-      who.replaceChildren(h('div', { class: 's2-dex-banner' }, h('p', null, list.length > 1 ? `${id} 아이디가 여러 방송에 있어요. 전체 아이디(예: ${list[0].id})로 다시 와 주세요.` : `${id} 아이디의 시즌 2 기록을 찾지 못했어요.`), idForm(app, id)));
+      who.replaceChildren(h('div', { class: 's2-dex-banner' }, lines(h('p', null, list.length > 1 ? `${id} 아이디가 여러 방송에 있어요. 전체 아이디(예: ${list[0].id})로 다시 와 주세요.` : `${id} 아이디의 시즌 2 기록을 찾지 못했어요.`)), idForm(app, id)));
       return;
     }
     const met = metOf(person.monsters), metCount = species.filter((s) => met.has(s.sp)).length;
     who.replaceChildren(h('div', { class: 's2-dex-banner is-me' },
       h('p', null, h('b', null, person.id), `님이 데려간 몬스터 ${metCount} / ${species.length}`),
-      h('p', { class: 'note' }, '색으로 보이는 것이 데려간 몬스터(닿은 단계까지)예요. 그림자는 아직 못 만난 몬스터예요. 설화는 만난 몬스터만 읽을 수 있어요.'),
+      lines(h('p', { class: 'note' }, '색으로 보이는 것이 데려간 몬스터(닿은 단계까지)예요. 그림자는 아직 못 만난 몬스터예요. 설화는 만난 몬스터만 읽을 수 있어요.')),
       ilink(app.link({ name: 'dex' }), { class: 'btn btn-line btn-sm' }, '모두 색으로 보기')));
     paint(met);
   } catch (e) {
@@ -66,7 +66,7 @@ function introSection(text) {
   return h('section', { class: 's2-intro-wrap', 'aria-labelledby': 's2-intro-h' },
     h('div', { class: 's2-intro' },
       h('h2', { class: 's2-intro-title', id: 's2-intro-h' }, icon('book', { size: 16 }), '대륙 이야기'),
-      h('p', { class: 's2-intro-text' }, text)));
+      lines(h('p', { class: 's2-intro-text' }, text))));
 }
 
 function ringSection() {
@@ -90,7 +90,7 @@ function typeSection(ctx, t, met) {
       boss ? h('article', { class: 's2-sp is-boss' },
         h('h3', null, boss.name),
         h('div', { class: 's2-boss-row' }, bossArtEl(ctx, t.id, { size: 'l', alt: boss.name }),
-          h('div', null, h('p', null, h('span', { class: 's2-badge' }, '보스')), h('p', null, `약점: ${typeLabel(beatenBy(t.id))}`), h('p', { class: 'note' }, '방송을 시작하고 30분 뒤부터 30분마다 나와요. 날마다 조금씩 세져요(12월 n일 = n일째 보스). 우리 팀보다 세지는 않아요. 약점 속성 몬스터가 많을수록 이기기 쉬워요.')))) : null));
+          h('div', null, h('p', null, h('span', { class: 's2-badge' }, '보스')), h('p', null, `약점: ${typeLabel(beatenBy(t.id))}`), lines(h('p', { class: 'note' }, '방송을 시작하고 30분 뒤부터 30분마다 나와요. 날마다 조금씩 세져요(12월 n일 = n일째 보스). 우리 팀보다 세지는 않아요. 약점 속성 몬스터가 많을수록 이기기 쉬워요.'))))) : null));
 }
 
 // 한 종 칸: 이름(드문 몬스터 표시) · 3단계 그림 · 내가 키운 단계 · 설화(접어 둔 칸)
@@ -119,12 +119,12 @@ function loreBox(ctx, s, got, unmet) {
     const open = st <= got;
     return h('li', { class: open ? '' : 'is-off' },
       h('p', { class: 's2-lore-stage' }, h('b', null, open ? stageName(ctx, s.sp, st) : '???'), h('small', null, `${st}단계`)),
-      h('p', { class: 's2-lore-dex' }, open ? mask(s.dex[st - 1]) : '???'));
+      lines(h('p', { class: 's2-lore-dex' }, open ? mask(s.dex[st - 1]) : '???')));
   });
   return h('details', { class: 's2-lore' },
     h('summary', null, h('span', { class: 's2-lore-mark', 'aria-hidden': 'true' }, '📜'), '설화 읽기'),
     h('div', { class: 's2-lore-in' },
-      s.lore ? h('p', { class: 's2-lore-text' }, mask(s.lore)) : null,
+      s.lore ? lines(h('p', { class: 's2-lore-text' }, mask(s.lore))) : null,
       stages.length ? h('ol', { class: 's2-lore-stages', 'aria-label': '단계마다 도감 글' }, ...stages) : null));
 }
 
@@ -136,5 +136,5 @@ function growthSection() {
       h('li', null, h('b', null, '3단계'), h('span', null, '경험치 14,000(모두 합쳐)')),
       h('li', null, h('b', null, '레벨'), h('span', null, '경험치가 쌓이면 올라요')),
       h('li', null, h('b', null, '힘'), h('span', null, '레벨이 높고 단계가 높을수록 세요(2단계 1.25배 · 3단계 1.5배)'))),
-    h('p', { class: 'note' }, '같은 몬스터는 한 마리만 데려가요. 이미 있는 몬스터를 산책에서 또 만나면 그 몬스터 경험치가 올라요.'));
+    lines(h('p', { class: 'note' }, '같은 몬스터는 한 마리만 데려가요. 이미 있는 몬스터를 산책에서 또 만나면 그 몬스터 경험치가 올라요.')));
 }

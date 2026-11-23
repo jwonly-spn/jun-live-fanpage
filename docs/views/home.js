@@ -3,7 +3,7 @@
 //  · 지도 파일이 아직 없으면(시즌 시작 전) 아무도 없는 대륙 + "12월 1일 0시에 시작해요".
 //  · 맨 위 "지금 보스전" 띠(판이 있을 때만 — kiugi 함수 fights, 15초마다) → 보스전 보기(views/boss.js).
 //  · 아이디 찾기 = kiugi 함수 search(아이디와 몬스터만 — 스푼 계정 정보는 없음). 주소 ?id= 로 와도 바로 찾는다.
-import { h, icon } from '../lib/dom.js';
+import { h, icon, lines, ph, dots } from '../lib/dom.js';
 import { relativeTime, formatDate } from '../lib/text.js';
 import { kiugiApi, readMapFile, pollMs, isDemo, MAP_WAKE_MS } from '../api.js';
 import { parseMap, emptyMap, sameMap, ranking, seasonClock, clockText, pctText, deltaText, cssColor, f1 } from '../lib/map-core.js';
@@ -94,11 +94,11 @@ function mapHero(app) {
     stamp.textContent = error ? error : map.updatedAt ? `${formatDate(new Date(map.updatedAt).toISOString(), now)} ${new Date(map.updatedAt + 9 * 3600e3).toISOString().slice(11, 16)} 기준 · 몇 분마다 새로 그려요` : '';
     stamp.classList.toggle('is-error', Boolean(error));
     // 지도 위 안내(시즌 전 · 참가한 방송 없음)
-    const lines = map.empty || !map.djs.some((d) => d.cells > 0)
+    const say = map.empty || !map.djs.some((d) => d.cells > 0)
       ? (c.state === 'before' ? ['12월 1일 0시에 시작해요', '먼치킨을 쓰는 DJ 방송이 지도에 참가하면 기지 1%가 생기고, 보스 토벌과 영지전으로 땅을 넓혀요.'] : ['아직 땅을 가진 방송이 없어요', '방송에서 보스를 잡으면 이 대륙에 첫 땅이 생겨요.'])
       : null;
-    overlay.hidden = !lines;
-    if (lines) overlay.replaceChildren(h('div', { class: 's2-map-overlay-in' }, h('b', null, lines[0]), h('span', null, lines[1])));
+    overlay.hidden = !say;
+    if (say) overlay.replaceChildren(h('div', { class: 's2-map-overlay-in' }, h('b', null, say[0]), h('span', null, dots(say[1], ', ')))); // 줄은 쉼표 뒤에서(2026-11-23)
     // 순위
     const rows = ranking(map);
     rankList.replaceChildren(...rows.map((d, n) => {
@@ -106,11 +106,12 @@ function mapHero(app) {
       const dot = h('span', { class: 's2-dot' }); dot.style.background = cssColor(d.rgb);
       return h('li', null, h('button', { type: 'button', class: 's2-rank-row' + (n === 0 ? ' is-top' : ''), onclick: () => ms?.focus(d.key) },
         h('span', { class: 's2-rank-n' }, String(n + 1)), dot,
-        h('span', { class: 's2-rank-name' }, h('b', null, d.name), sub ? h('small', null, sub) : null),
+        h('span', { class: 's2-rank-name' }, h('b', null, d.name), sub ? h('small', null, dots(sub)) : null),
         h('span', { class: 's2-rank-pct' }, pctText(d.pct))));
     }), h('li', { class: 'is-wild' }, h('div', { class: 's2-rank-row' }, h('span', { class: 's2-rank-n' }), h('span', { class: 's2-dot lg-wild' }), h('span', { class: 's2-rank-name' }, h('b', null, '숲'), h('small', null, '아무도 없는 땅')), h('span', { class: 's2-rank-pct' }, pctText(map.wildPct)))));
     boardNote.textContent = rows.length ? `12월 31일 밤 11시 59분에 가장 넓은 땅을 가진 DJ가 1등이에요. 땅이 같으면 그 땅에 먼저 닿은 DJ예요.` : '';
-    feedList.replaceChildren(...(map.feed.length ? map.feed.map((f) => h('li', null, h('span', null, f.text), f.at ? h('time', { datetime: new Date(f.at).toISOString() }, relativeTime(new Date(f.at).toISOString(), now)) : null))
+    lines(boardNote);
+    feedList.replaceChildren(...(map.feed.length ? map.feed.map((f) => h('li', null, h('span', null, dots(f.text)), f.at ? h('time', { datetime: new Date(f.at).toISOString() }, relativeTime(new Date(f.at).toISOString(), now)) : null))
       : [h('li', { class: 'is-empty' }, c.state === 'before' ? '시즌이 시작되면 보스 토벌과 영지전 소식이 여기에 나와요.' : '아직 소식이 없어요.')]));
     const top = rows.slice(0, 5).map((d) => `${d.name} ${pctText(d.pct)}`).join(', ');
     ms?.setLabel(`영토 지도: ${top || '아직 땅을 가진 방송이 없어요'}${map.wildPct ? `, 숲 ${pctText(map.wildPct)}` : ''}`);
@@ -165,7 +166,7 @@ function oldNote(app) {
   try { ids = savedIds(window.localStorage); } catch { ids = []; }
   return h('div', { class: 's2-oldnote', role: 'note' },
     h('p', { class: 's2-oldnote-title' }, '시즌 1 페이지는 닫혔어요'),
-    h('p', null, OLD_NOTE_TEXT),
+    lines(h('p', null, OLD_NOTE_TEXT)),
     ids.length ? h('p', { class: 's2-oldnote-me' }, h('span', null, '이 브라우저에 저장한 내 아이디'),
       ...ids.slice(0, 3).map((id) => ilink(app.link({ name: 'home', id }) + '#find', { class: 's2-oldnote-id' }, id))) : null);
 }
@@ -186,9 +187,9 @@ function findSection(app, startId, note = null) {
       const [r, ctx] = await Promise.all([kiugiApi.search(q), monsterCtx(app.base)]);
       if (my !== job) return;
       const people = (Array.isArray(r.results) ? r.results : []).filter((p) => p && typeof p.id === 'string' && Array.isArray(p.monsters));
-      if (!people.length) { out.replaceChildren(h('p', { class: 'empty' }, (r.results?.length ? '이 아이디는 아직 시즌 2 기록이 없어요. 방송에서 !산책 으로 첫 몬스터를 만나 보세요.' : EMPTY_FIND))); return; }
-      out.replaceChildren(...[h('p', { class: 's2-find-count' }, people.length > 1 ? `${people.length}명을 찾았어요. 아이디 뒤 이름이 방송마다 달라요.` : '찾았어요.'),
-        h('div', { class: 's2-people' }, ...people.map((p) => personCard(app, ctx, p))), r.more ? h('p', { class: 'note' }, '더 있어요. 전체 아이디(예: 밤톨#먼치)로 찾으면 한 명만 나와요.') : null].filter(Boolean));
+      if (!people.length) { out.replaceChildren(lines(h('p', { class: 'empty' }, (r.results?.length ? '이 아이디는 아직 시즌 2 기록이 없어요. 방송에서 !산책 으로 첫 몬스터를 만나 보세요.' : EMPTY_FIND)))); return; }
+      out.replaceChildren(...[lines(h('p', { class: 's2-find-count' }, people.length > 1 ? `${people.length}명을 찾았어요. 아이디 뒤 이름이 방송마다 달라요.` : '찾았어요.')),
+        h('div', { class: 's2-people' }, ...people.map((p) => personCard(app, ctx, p))), r.more ? lines(h('p', { class: 'note' }, '더 있어요. 전체 아이디(예: 밤톨#먼치)로 찾으면 한 명만 나와요.')) : null].filter(Boolean));
     } catch (e) {
       if (my === job) out.replaceChildren(errorBox(e.message || '찾지 못했어요.', () => run(q)));
     }
@@ -205,15 +206,15 @@ export function personCard(app, ctx, p) {
   const list = sortMonsters(p.monsters, p.lead), lead = list.find((m) => m.lead) || null, rest = list.filter((m) => m !== lead);
   const dex = ilink(app.link({ name: 'dex', id: p.id }), { class: 'btn btn-line btn-sm' }, icon('book', { size: 16 }), '도감에서 보기');
   const head = h('div', { class: 's2-person-head' },
-    h('div', null, h('p', { class: 's2-person-id' }, p.id), h('p', { class: 's2-person-dj' }, `${p.djName || p.id.split('#')[1] || ''} 방송에서 키워요 · 몬스터 ${list.length}마리`)), dex);
-  if (!list.length) return h('article', { class: 's2-person' }, head, h('p', { class: 'note' }, NO_MONSTER));
+    h('div', null, h('p', { class: 's2-person-id' }, p.id), h('p', { class: 's2-person-dj' }, dots(`${p.djName || p.id.split('#')[1] || ''} 방송에서 키워요 · 몬스터 ${list.length}마리`))), dex);
+  if (!list.length) return h('article', { class: 's2-person' }, head, lines(h('p', { class: 'note' }, NO_MONSTER)));
   const leadBox = lead ? h('div', { class: 's2-lead' },
     monsterArtEl(ctx, lead.sp, lead.stage, { size: 'l', alt: stageName(ctx, lead.sp, lead.stage) }),
     h('div', { class: 's2-lead-text' },
       h('span', { class: 's2-badge' }, '대표 몬스터'),
       h('p', { class: 's2-mon-name' }, stageName(ctx, lead.sp, lead.stage)),
       h('p', { class: 's2-mon-stat' }, statLine(lead)),
-      h('p', { class: 's2-chips' }, typeChip(lead.sp.split('_')[0]), rareChip(ctx, lead.sp)), soonNote(ctx, lead.sp, lead.stage))) : h('p', { class: 'note' }, '대표 몬스터를 아직 정하지 않았어요. 방송에서 !대표 이름 으로 정해요.');
+      h('p', { class: 's2-chips' }, typeChip(lead.sp.split('_')[0]), rareChip(ctx, lead.sp)), soonNote(ctx, lead.sp, lead.stage))) : lines(h('p', { class: 'note' }, '대표 몬스터를 아직 정하지 않았어요. 방송에서 !대표 이름 으로 정해요.'));
   return h('article', { class: 's2-person' }, head, leadBox,
     rest.length ? h('ul', { class: 's2-mon-list', 'aria-label': '그 밖의 몬스터' }, ...rest.map((m) => h('li', { class: 's2-mon-row' },
       monsterArtEl(ctx, m.sp, m.stage, { size: 's' }),
@@ -223,8 +224,9 @@ export function personCard(app, ctx, p) {
 
 // ---- 땅을 넓히는 법 ----
 function howSection(app) {
-  const card = (ic, title, ...lines) => h('li', { class: 's2-how-card' }, h('span', { class: 's2-how-ic', 'aria-hidden': 'true' }, icon(ic, { size: 20 })), h('h3', null, title), ...lines.map((t) => h('p', null, t)));
-  const cmd = (c, t) => h('li', null, h('code', { class: 'kg-cmd' }, c), h('span', null, t));
+  // 줄바꿈(2026-11-23): 카드 글은 문장마다 새 줄 · 명령 설명은 「·」 뒤와 괄호 앞에서만 줄이 바뀐다(괄호 안 덧말은 한 묶음)
+  const card = (ic, title, ...texts) => h('li', { class: 's2-how-card' }, h('span', { class: 's2-how-ic', 'aria-hidden': 'true' }, icon(ic, { size: 20 })), h('h3', null, title), ...texts.map((t) => lines(h('p', null, t))));
+  const cmd = (c, t) => { const i = t.indexOf(' ('), say = i < 0 ? t : t.slice(0, i), more = i < 0 ? '' : t.slice(i + 1); return h('li', null, h('code', { class: 'kg-cmd' }, c), h('span', null, dots(say), more ? [' ', ph(more)] : null)); };
   return h('section', { class: 's2-how', 'aria-labelledby': 's2-how-h' },
     secHead('땅은 이렇게 넓혀요', '모든 일은 방송 중에만 일어나요. 꺼진 방송의 땅은 그대로예요.', ilink(app.link({ name: 'dex' }), { class: 'btn btn-line btn-sm' }, icon('book', { size: 16 }), '몬스터 도감'), { id: 's2-how-h' }),
     h('ol', { class: 's2-how-list' },
