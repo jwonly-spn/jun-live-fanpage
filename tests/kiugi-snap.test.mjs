@@ -78,12 +78,11 @@ test('미리 만든 답 캐시는 그대로(CDN 60초 · 다시 쓰는 간격 15
   // 2026-11-15 시즌 2: 첫 화면은 영토 지도 — 예전 메인 답(home.json)을 미리 받지 않는다
   const api = await readFile(new URL('../docs/api.js', import.meta.url), 'utf8'), html = await readFile(new URL('../docs/index.html', import.meta.url), 'utf8');
   for (const [f, src] of [['api.js', api], ['index.html', html]]) assert.doesNotMatch(src, /kg-snap/, f);
-  // 2026-11-21: 지도 미리 받기는 맨 위 작은 스크립트가 시즌 2 화면일 때만 붙인다(12월 1일 0시 전 예고 화면에서는 지도 파일을 묻지 않는다)
-  assert.doesNotMatch(html, /<link rel="preload"/);
-  assert.match(html, /if\(o\)\{[^}]*add\('preload','https:\/\/aksegkhhugqvvaidgvro\.supabase\.co\/storage\/v1\/object\/public\/tr-snap\/map\.json','fetch'\)\}/);
-  assert.match(html, /if\(as\)\{l\.as=as\}if\(rel!=='modulepreload'\)\{l\.crossOrigin='anonymous'\}/, 'as="fetch" crossorigin 그대로');
+  // 지도 파일은 처음부터 미리 받는다(2026-11-21~12-01 에는 맨 위 작은 스크립트가 시즌 2 화면일 때만 붙였다 — 예고를 걷어내며 다시 link 줄로)
+  assert.match(html, /<link rel="preload" href="https:\/\/aksegkhhugqvvaidgvro\.supabase\.co\/storage\/v1\/object\/public\/tr-snap\/map\.json" as="fetch" crossorigin>/);
+  assert.equal([...html.matchAll(/<link rel="preload"/g)].length, 1, '미리 받는 파일은 지도 하나');
   const { MAP_URL } = await import('../docs/api.js');
-  assert.ok(html.includes(`add('preload','${MAP_URL}','fetch')`), '미리 받는 주소 = 처음 읽는 지도 주소(같아야 미리 받은 답을 쓴다)');
+  assert.ok(html.includes(`href="${MAP_URL}"`), '미리 받는 주소 = 처음 읽는 지도 주소(같아야 미리 받은 답을 쓴다)');
 });
 
 test('한도는 그대로: 1분에 60번 넘게 페이지를 열면 429', async () => {

@@ -275,11 +275,11 @@ test('사이트 주소는 https(2026-11-09 — Cloudflare 로 https 가 열림, 
   assert.equal(DEFAULT_SITE, 'https://xn--ok0bp87bn6g.com/');
   const { readFile, readdir } = await import('node:fs/promises');
   const docs = new URL('../docs/', import.meta.url);
-  const files = ['app.js', 's2-app.js', 'api.js', 'spoon.js', ...(await readdir(new URL('lib/', docs))).map((f) => 'lib/' + f), ...(await readdir(new URL('views/', docs))).map((f) => 'views/' + f)].filter((f) => f.endsWith('.js'));
+  const files = ['app.js', 'api.js', 'spoon.js', ...(await readdir(new URL('lib/', docs))).map((f) => 'lib/' + f), ...(await readdir(new URL('views/', docs))).map((f) => 'views/' + f)].filter((f) => f.endsWith('.js'));
   for (const f of files) assert.doesNotMatch(await readFile(new URL(f, docs), 'utf8'), /https?:\/\/(xn--ok0bp87bn6g\.com|키우기\.com)/, f + ': 사이트 주소를 글자로 박아 두지 않는다');
   // 시즌 2(2026-11-15): 시즌 1 DJ 페이지·캐릭터 페이지(공유 주소를 location.origin 으로 만들던 화면)는 걷어냈다 — 사이트 안 주소는 app.link(맨 앞 BASE 기준)로만
-  //  (2026-11-21: 시즌 2 길잡이는 s2-app.js — app.js 는 날짜로 예고/시즌 2 를 고르는 시작점)
-  assert.match(await readFile(new URL('s2-app.js', docs), 'utf8'), /link: \(route\) => buildPath\(BASE, route\)/);
+  //  (2026-11-21~12-01 에는 시즌 2 길잡이가 s2-app.js 였다 — 예고를 걷어내며 시작점 app.js 로 옮김)
+  assert.match(await readFile(new URL('app.js', docs), 'utf8'), /link: \(route\) => buildPath\(BASE, route\)/);
 });
 
 test('60일 동안 올리지 않은 페이지는 가끔 한 번씩 내용을 지운다', async () => {

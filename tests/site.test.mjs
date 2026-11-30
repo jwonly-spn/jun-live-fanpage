@@ -11,8 +11,10 @@ import { computeBase, stripBase, parseRoute, buildPath } from '../docs/lib/route
 const B = '/jun-live-fanpage/';
 const docs = fileURLToPath(new URL('../docs/', import.meta.url));
 const text = (p) => readFile(docs + p, 'utf8');
+// 주석을 뺀 코드(기록용 주석에 남은 예전 이름은 괜찮다)
+const code = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 async function siteScripts() {
-  const out = ['app.js', 's2-app.js', 'api.js', 'mock.js', 'spoon.js'];
+  const out = ['app.js', 'api.js', 'mock.js', 'spoon.js'];
   for (const dir of ['lib', 'views']) for (const f of (await readdir(docs + dir)).filter((x) => x.endsWith('.js'))) out.push(`${dir}/${f}`);
   return out;
 }
@@ -42,21 +44,22 @@ test('주소: 첫 화면·도감(?id= 아이디) · 시즌 1·예전 팬페이�
 });
 
 test('모든 화면 모듈을 문법 오류 없이 읽는다 · 시즌 1 화면·그림·도구는 없다 · 사이트는 닉네임을 다루지 않는다', async () => {
-  for (const f of (await siteScripts()).filter((x) => x !== 'app.js' && x !== 's2-app.js' && x !== 'spoon.js')) await import(`../docs/${f}`);
-  for (const f of ['app.js', 's2-app.js', 'spoon.js']) {
+  for (const f of (await siteScripts()).filter((x) => x !== 'app.js' && x !== 'spoon.js')) await import(`../docs/${f}`);
+  for (const f of ['app.js', 'spoon.js']) {
     const r = spawnSync(process.execPath, ['--check', docs + f], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
   }
-  // 2026-11-21: 12월 1일 0시 전까지 보여 줄 예고 화면(views/teaser.js · lib/teaser-*.js · lib/me.js · lib/hearts.js)과 날짜 갈래(lib/launch.js)를 함께 둔다 · lib/clock.js = 서버 시각에 맞춘 시계(시즌 2 화면)
-  assert.deepEqual((await readdir(docs + 'views')).sort(), ['boss.js', 'common.js', 'dex.js', 'home.js', 'monster-ui.js', 'teaser.js']);
-  assert.deepEqual((await readdir(docs + 'lib')).sort(), ['boss-core.js', 'clock.js', 'dom.js', 'hearts.js', 'launch.js', 'map-core.js', 'map-draw.js', 'me.js', 'monsters.js', 'route.js', 'sound-unlock.js', 'teaser-boss.js', 'teaser-map.js', 'teaser-time.js', 'teaser-war-core.js', 'teaser-war-draw.js', 'teaser-war-sim.js', 'text.js']);
+  // 2026-12-01: 12월 1일 0시 전 예고 화면(views/teaser.js · lib/teaser-*.js · lib/me.js · lib/hearts.js · docs/teaser/)과 날짜 갈래(lib/launch.js · s2-app.js)를 걷어냈다 · lib/clock.js = 서버 시각에 맞춘 시계(시즌 2 첫 화면)
+  assert.deepEqual((await readdir(docs + 'views')).sort(), ['boss.js', 'common.js', 'dex.js', 'home.js', 'monster-ui.js']);
+  assert.deepEqual((await readdir(docs + 'lib')).sort(), ['boss-core.js', 'clock.js', 'dom.js', 'map-core.js', 'map-draw.js', 'monsters.js', 'route.js', 'sound-unlock.js', 'text.js']);
+  for (const gone of ['s2-app.js', 'teaser', 'views/teaser.js', 'lib/launch.js', 'lib/me.js', 'lib/hearts.js']) assert.equal(existsSync(docs + gone), false, gone + ' 는 걷어냈다(시즌 2 예고)');
+  for (const gone of ['shots-launch.cjs']) assert.equal(existsSync(fileURLToPath(new URL('../tools/' + gone, import.meta.url))), false, gone);
   for (const gone of ['kiugi-hd', 'kiugi-lite', 'pets', 'design', 'kiugi/r9', 'kiugi/kiugi-art.js', 'kiugi/season-s1.json']) assert.equal(existsSync(docs + gone), false, gone + ' 는 걷어냈다(시즌 1 그림)');
   for (const gone of ['make-lite-art.cjs', 'sync-kiugi-hd.mjs']) assert.equal(existsSync(fileURLToPath(new URL('../tools/' + gone, import.meta.url))), false, gone);
   for (const f of await siteScripts()) {
     const src = await text(f);
     assert.doesNotMatch(src, /views\/(character|items|kiugi|feed|cards|album|intro)\.js|lib\/(kiugi-draw|kiugi-hd|kiugi-save|try-on|raster|swr)\.js/, f + ': 걷어낸 시즌 1 모듈을 부르지 않는다');
-    // lib/me.js · lib/hearts.js 는 예고 화면(views/teaser.js — 예전 주소 안내의 "저장한 내 아이디")만 쓴다. 시즌 2 화면은 부르지 않는다.
-    if (f !== 'views/teaser.js' && f !== 'lib/me.js') assert.doesNotMatch(src, /\/(me|hearts)\.js'/, f + ': 예고 화면만 쓰는 모듈');
+    assert.doesNotMatch(code(src), /teaser|s2-app|launch\.js|kg_s2_(open|go)\b|\/(me|hearts)\.js'/, f + ': 걷어낸 예고 화면·날짜 갈래를 부르지 않는다');
     assert.doesNotMatch(src, /functions\/v1\/fanpage|fp-photos|팬페이지 꾸미기/, f);
     assert.doesNotMatch(src, /닉네임|nickname/i, f + ': 사이트는 스푼 닉네임을 다루지 않는다');
   }
@@ -65,15 +68,17 @@ test('모든 화면 모듈을 문법 오류 없이 읽는다 · 시즌 1 화면�
 test('index.html = 404.html(SPA) · 보안 규칙 · 사이트 이름 "스푼 DJ 키우기"와 비공식 표시(맨 위·아래) · 화면마다 머리줄·바닥글', async () => {
   const index = await text('index.html');
   assert.equal(await text('404.html'), index);
-  assert.match(index, /<html lang="ko" class="s2-teaser">/, '처음 색은 예고(12월 1일 0시부터는 맨 위 작은 스크립트·app.js 가 뗀다) · 시즌 1 할로윈 클래스 없음');
+  assert.match(index, /<html lang="ko">/, '<html> 에 클래스 없음(예고 s2-teaser · 시즌 1 할로윈 클래스 없음)');
   assert.match(index, /<title>키우기 시즌 2 · 몬스터 영토전 \| 스푼 DJ 키우기<\/title>/);
   assert.match(index, /스푼 공식 서비스가 아니에요/, '검색 설명에도 비공식');
-  assert.match(index, /script-src 'self' 'sha256-[A-Za-z0-9+/=]+' 'sha256-[A-Za-z0-9+/=]+';/, 'import map 글 + 맨 위 작은 스크립트(첫 색·미리 받기) 두 개만'); assert.match(index, /connect-src 'self' https:\/\/aksegkhhugqvvaidgvro\.supabase\.co/);
+  assert.match(index, /script-src 'self' 'sha256-[A-Za-z0-9+/=]+';/, '글로 적은 스크립트는 import map 하나만(2026-12-01 맨 위 작은 스크립트를 걷어냄)'); assert.match(index, /connect-src 'self' https:\/\/aksegkhhugqvvaidgvro\.supabase\.co/);
   assert.match(index, /img-src 'self' data:;/, '그림은 이 사이트 것만(몬스터·지도 그림 docs/)');
   assert.match(index, /href="https:\/\/cdn\.jsdelivr\.net\/npm\/pretendard@1\.3\.9\/dist\/web\/variable\/pretendardvariable-dynamic-subset\.css" integrity="sha384-[A-Za-z0-9+/=]{64}" crossorigin="anonymous"/, '글꼴 Pretendard(고정 판 + SRI)');
   assert.match(index, /style-src 'self' https:\/\/cdn\.jsdelivr\.net; font-src https:\/\/cdn\.jsdelivr\.net;/);
   const { plan } = (await import('node:module')).createRequire(import.meta.url)('../tools/stamp.cjs');
   assert.ok(index.includes(plan().cspHash), '찍은 import map 해시가 지금 파일과 같다(node tools/stamp.cjs)');
+  assert.doesNotMatch(index, /\sstyle=|\sonclick=/);
+  assert.deepEqual([...index.matchAll(/<script\b([^>]*)>/g)].map((m) => m[1].trim()), ['type="importmap"', `type="module" src="${plan().app}"`], '스크립트는 import map 과 시작점 app.js 뿐');
   const common = await import('../docs/views/common.js');
   assert.equal(common.BRAND, '스푼 DJ 키우기');
   assert.equal(common.UNOFFICIAL, '스푼 공식 서비스가 아니에요');
@@ -127,7 +132,7 @@ test('공유·검색용 머리 정보: 파비콘 · 테마 색 · 공통 미리�
   const index = await text('index.html');
   const meta = (attr, name) => new RegExp(`<meta ${attr}="${name.replace(/[.:]/g, '\\$&')}" content="([^"]*)">`).exec(index)?.[1];
   assert.match(index, /<link rel="icon" href="\/favicon\.ico">/);
-  assert.equal(meta('name', 'theme-color'), '#07080f'); // 처음은 예고 색 — 시즌 2 화면이 되면 app.js 가 #f1ebdf 로 바꾼다
+  assert.equal(meta('name', 'theme-color'), '#f1ebdf', '시즌 2 바탕색(2026-12-01 — 예고 때는 #07080f 로 시작해 app.js 가 바꿨다)');
   assert.equal(meta('property', 'og:site_name'), '스푼 DJ 키우기');
   assert.match(meta('property', 'og:title'), /몬스터 영토전/);
   assert.match(meta('property', 'og:description'), /비공식 팬 사이트.*스푼 공식 서비스가 아니에요/, '미리보기 글에도 비공식');
@@ -135,10 +140,11 @@ test('공유·검색용 머리 정보: 파비콘 · 테마 색 · 공통 미리�
   assert.deepEqual([meta('property', 'og:image:width'), meta('property', 'og:image:height')], ['1200', '630']);
   const { SITE } = await import('../supabase/functions/kiugi/handler.ts');
   assert.equal(SITE, 'https://xn--ok0bp87bn6g.com/');
-  // 12/1 전 올림본은 지금 공개본과 같은 COMING SOON 그림(teaser/og.png — 사용자 11/21). 지도 그림 og.png 는 12/1 뒤 정리 때 쓰려고 그대로 둔다.
-  assert.equal(meta('property', 'og:image'), 'https://www.xn--ok0bp87bn6g.com/teaser/og.png', 'CNAME 과 같은 www 주소(2026-11-21)');
+  // 2026-12-01 예고를 걷어내며 미리보기 그림을 COMING SOON(teaser/og.png)에서 지도 그림(og.png)으로
+  assert.equal(meta('property', 'og:image'), 'https://www.xn--ok0bp87bn6g.com/og.png', 'CNAME 과 같은 www 주소(2026-11-21)');
+  assert.equal(meta('property', 'og:image:alt'), '키우기 시즌 2 몬스터 영토전 — DJ 땅을 물감으로 칠한 그림 지도와 비공식 팬 사이트 안내', '그림 설명도 지도 그림에 맞게');
   assert.equal((await text('CNAME')).trim(), 'www.xn--ok0bp87bn6g.com');
-  for (const name of ['teaser/og.png', 'og.png']) {
+  for (const name of ['og.png']) {
     const png = await readFile(docs + name);
     assert.equal(png.toString('ascii', 1, 4), 'PNG', name);
     assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 630], name);
@@ -195,7 +201,7 @@ test('공지(docs/notice.json): 모든 화면 맨 위(비공식 한 줄보다 �
 
 // 2026-11-16 화면 점검(예고 화면 S2·S6 와 같은 고침)
 test('시즌 1 주소로 오면 잠깐 뜨는 알림 대신 찾기 칸 맨 위에 남는 안내 + 이 브라우저에 저장한 내 아이디(읽기만 — 고치거나 보내지 않음)', async () => {
-  const app = await text('s2-app.js');
+  const app = await text('app.js');
   assert.match(app, /moved = route\.name/);
   assert.match(app, /moved === 'old' \? '#find' : ''/, '시즌 1 주소는 찾기 칸으로');
   assert.match(app, /renderHome\(root, app, \{ \.\.\.route, moved \}\)/);
@@ -221,4 +227,62 @@ test('읽는 글 12px 이상(지도 숫자·식민지 글·배지·단계 글·�
   const css = await text('styles.css');
   const tiny = [...css.matchAll(/font-size: (?:max\()?(\d+(?:\.\d+)?)px/g)].map((m) => Number(m[1])).filter((n) => n > 0 && n < 12);
   assert.deepEqual(tiny, []);
+});
+
+// 2026-12-01 예고를 걷어낸 뒤(예전 launch.test.mjs 에서 옮김): 시작점 · 검색·공유용 글 · 찍기(stamp)
+test('시작점(app.js) = 시즌 2 길잡이: 화면 모듈은 그 주소에 갈 때 받는다 · 예고·날짜 갈래 없음 · 주소로 날짜를 속이는 길 없음', async () => {
+  const app = await text('app.js');
+  for (const s of ["import('./views/boss.js')", "import('./views/dex.js')", "import('./views/home.js')"]) assert.ok(app.includes(s), s);
+  assert.doesNotMatch(app, /^import [^\n]*from '\.\/(views\/|api\.js)/m, '화면 모듈은 정적 import 하지 않는다');
+  assert.doesNotMatch(code(app), /teaser|s2-app|launch|decideScreen|LAUNCH_AT|s2-teaser/);
+  assert.doesNotMatch(app, /\?now=|searchParams\.get\('now'\)/, '주소로 날짜를 속이는 길은 없다');
+  assert.equal(computeBase('/app.js'), '/', '시작점 주소로 BASE 를 센다(예전 s2-app.js 와 같은 자리)');
+});
+
+test('검색·공유용 글(meta)은 시즌 2 기간 내내 맞는 말 · 예고 말 없음 · 미리보기 그림은 지도 그림(og.png)', async () => {
+  const html = await text('index.html');
+  const meta = (attr, name) => new RegExp(`<meta ${attr}="${name.replace(/[.:]/g, '\\$&')}" content="([^"]*)">`).exec(html)?.[1];
+  const words = [meta('name', 'description'), meta('property', 'og:title'), meta('property', 'og:description'), meta('property', 'og:image:alt'), /<title>([^<]*)<\/title>/.exec(html)[1], /<noscript>([\s\S]*?)<\/noscript>/.exec(html)[1]];
+  for (const w of words) {
+    assert.ok(w && w.length > 0);
+    assert.doesNotMatch(w, /COMING SOON|곧 시작|시작됐어요|시작했어요|카운트다운|예고|진행 중|지금 열렸/, w);
+  }
+  assert.match(meta('name', 'description'), /2026년 12월 1일 0시~12월 31일/);
+  assert.match(meta('property', 'og:description'), /2026년 12월 1일 0시부터 12월 31일까지/);
+  assert.equal(meta('property', 'og:image'), 'https://www.xn--ok0bp87bn6g.com/og.png');
+  assert.doesNotMatch(html, /teaser|s2-teaser|kg_s2_(open|go)|1796050800000/, '예고 그림·클래스·날짜 갈래 흔적 없음');
+});
+
+test('찍기(stamp): 다시 찍어도 그대로 · 미리 받기는 시즌 2 화면이 처음 쓰는 모듈만(link 줄) · 지도 파일·supabase 는 처음부터 · 줄바꿈(CRLF/LF)이 달라도 같은 해시', async () => {
+  const { plan, stampHtml, reachable } = (await import('node:module')).createRequire(import.meta.url)('../tools/stamp.cjs');
+  const p = plan(), html = await text('index.html');
+  assert.equal(stampHtml(html, p), html, 'node tools/stamp.cjs --check 가 "그대로예요"');
+  const imports = JSON.parse(p.map).imports;
+  assert.ok(!Object.keys(imports).some((m) => /teaser|launch|s2-app|\/(me|hearts)\.js$/.test(m)), '표에 걷어낸 모듈 없음');
+  const pre = [...html.matchAll(/<link rel="modulepreload" href="([^"]+)">/g)].map((m) => m[1]);
+  assert.deepEqual(pre, p.preload, '찍힌 미리 받기 = 지금 파일로 센 것');
+  const used = reachable(undefined, '/app.js');
+  for (const m of ['/app.js', '/lib/clock.js', '/lib/route.js', '/views/home.js', '/views/dex.js', '/views/common.js', '/api.js', '/lib/map-draw.js']) assert.ok(used.has(m) && pre.includes(imports[m]), m);
+  for (const m of ['/views/boss.js', '/lib/sound-unlock.js', '/mock.js', '/kiugi/s2/battle/battle-scene.js']) assert.ok(!pre.includes(imports[m]), m + ' 는 처음부터 받지 않는다');
+  assert.ok(html.indexOf('<script type="importmap">') < html.indexOf('<link rel="modulepreload"'), 'import map 이 먼저');
+  assert.match(html, /<link rel="preconnect" href="https:\/\/aksegkhhugqvvaidgvro\.supabase\.co" crossorigin>/);
+  assert.match(html, /<link rel="preload" href="https:\/\/aksegkhhugqvvaidgvro\.supabase\.co\/storage\/v1\/object\/public\/tr-snap\/map\.json" as="fetch" crossorigin>/);
+  // 줄바꿈만 다른 사본(git core.autocrlf)에서도 같은 해시·같은 글
+  const { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os'), path = await import('node:path');
+  const { modules } = (await import('node:module')).createRequire(import.meta.url)('../tools/stamp.cjs');
+  const tmp = mkdtempSync(path.join(tmpdir(), 'kiugi-stamp-'));
+  try {
+    const flip = (t) => (t.includes('\r\n') ? t.replace(/\r\n/g, '\n') : t.replace(/\n/g, '\r\n'));
+    for (const m of [...modules(), '/styles.css', '/index.html']) {
+      const to = path.join(tmp, m.slice(1));
+      mkdirSync(path.dirname(to), { recursive: true });
+      writeFileSync(to, flip(readFileSync(path.join(docs, m.slice(1)), 'utf8')));
+    }
+    const q = plan(tmp);
+    assert.equal(q.map, p.map, '줄바꿈만 바뀌면 해시가 같다');
+    assert.equal(q.css, p.css);
+    const flipped = readFileSync(path.join(tmp, 'index.html'), 'utf8');
+    assert.equal(stampHtml(flipped, q), flipped, '줄바꿈이 다른 사본에서도 --check 가 그대로');
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
 });

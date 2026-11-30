@@ -1,35 +1,92 @@
-// 시작점(2026-11-21): 2026-12-01 0시(한국) 전에는 시즌 2 예고 화면(views/teaser.js — 모든 주소), 그때부터는 시즌 2 화면(s2-app.js — 지도·도감·보스전 보기).
-//  어느 쪽인지는 서버 시각으로 고른다(lib/launch.js — 방문자 시계가 틀려도 같은 때에 바뀐다). 스푼 연결은 별도 HTML이다.
-//  12월 1일이 지나 예고 화면을 걷어낼 때: 이 파일을 s2-app.js 내용으로 바꾸고 views/teaser.js · lib/teaser-*.js · lib/me.js · lib/hearts.js · lib/launch.js · teaser/ 와 styles.css 의 "시즌 2 예고" 덩어리를 지운다(teaser/ 를 지우기 전에 index.html·404.html 의 og:image 를 og.png 로 — 지금 미리보기 그림이 teaser/og.png).
-import { decideScreen, markStarted, LAUNCH_AT } from './lib/launch.js';
+// 시작점: 주소를 읽고 알맞은 화면을 그린다(history.pushState 방식, 새로고침 없이 이동).
+// 시즌 2(2026-12-01~) 화면: 첫 화면(영토 지도 · 아이디로 몬스터 찾기 — views/home.js) · 몬스터 도감(views/dex.js).
+//  보스전 보기(2026-11-19): /boss(지금 보스전 목록) · /boss/<판 번호> · /b/<DJ 주소>(채팅 생중계 링크) — views/boss.js(그 화면에 갈 때만 받는다).
+// 시즌 1 주소(k/…, items)·예전 팬페이지 주소(p/…, studio, app)는 첫 화면으로 바꾸고(캐릭터 주소였으면 그 아이디로 찾기) 한 줄 알린다.
+// 2026-12-01: 12월 1일 0시 전 "시즌 2 예고" 화면과 날짜 갈래(예전 app.js → lib/launch.js · views/teaser.js)를 걷어내고, 시즌 2 길잡이(예전 s2-app.js)를 이 시작점으로 옮겼다.
+import { computeBase, parseRoute, buildPath } from './lib/route.js';
+import { syncClock } from './lib/clock.js';
 
-const root = document.documentElement;
-const stores = () => { try { return { local: window.localStorage, session: window.sessionStorage }; } catch { return { local: null, session: null }; } };
+// 서버 시각에 맞춘 시계(lib/clock.js — 첫 화면의 "남은 날"): 화면 그리기와 따로 묻는다(기다리지 않음). 이 창에서 물은 적이 있으면 묻지 않고 그 차이를 바로 쓴다.
+const session = (() => { try { return window.sessionStorage; } catch { return null; } })();
+syncClock({ url: new URL('./notice.json', import.meta.url).href, session }).catch(() => {});
 
-// 맨 위 작은 스크립트가 기기 시계로 미리 고른 색을 서버 시각으로 고른 화면에 맞춘다
-function paint(screen) {
-  root.classList.toggle('s2-teaser', screen === 'teaser');
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', screen === 'teaser' ? '#07080f' : '#f1ebdf');
+const BASE = computeBase(new URL(import.meta.url).pathname);
+const root = document.getElementById('app');
+
+const app = {
+  base: BASE,
+  onLeave: null,
+  link: (route) => buildPath(BASE, route),
+  navigate(href, { replace = false } = {}) {
+    if (replace) history.replaceState(null, '', href); else history.pushState(null, '', href);
+    render({ scroll: true });
+  },
+};
+
+// 없는 주소는 잠깐 알림(toast). 시즌 1 주소(old)는 2026-11-16 화면 점검(S2)부터 알림 대신 찾기 칸 맨 위에 남는 안내 + 이 브라우저에 저장한 내 아이디(views/home.js oldNote).
+const MOVED = {
+  notfound: '찾는 페이지가 없어서 첫 화면으로 왔어요.',
+};
+
+let token = 0, lastPath = location.pathname + location.search;
+async function render({ scroll = false } = {}) {
+  const my = ++token;
+  // 떠나는 화면이 맡긴 뒷정리(보스전 보기: 장면·소리·다시 읽기를 멈춘다)
+  const leave = app.onLeave; app.onLeave = null;
+  try { leave?.(); } catch (e) { console.error(e); }
+  let route = parseRoute(location.pathname, BASE, location.search), moved = null;
+  if (route.name === 'old' || route.name === 'notfound') {
+    moved = route.name;
+    // 시즌 1 주소는 찾기 칸(#find)으로 — 안내와 아이디 찾기가 거기 있다
+    history.replaceState(null, '', app.link({ name: 'home', id: route.id }) + (route.id || moved === 'old' ? '#find' : ''));
+    route = parseRoute(location.pathname, BASE, location.search);
+    if (moved === 'notfound') import('./lib/dom.js').then(({ toast }) => toast(MOVED.notfound)).catch(() => {});
+  }
+  lastPath = location.pathname + location.search;
+  document.body.dataset.route = route.name;
+  try {
+    if (route.name === 'boss' || route.name === 'watch' || route.name === 'live') {
+      const { renderBoss } = await import('./views/boss.js');
+      if (my === token) await renderBoss(root, app, route);
+    } else if (route.name === 'dex') {
+      const { renderDex } = await import('./views/dex.js');
+      if (my === token) await renderDex(root, app, route);
+    } else {
+      const { renderHome } = await import('./views/home.js');
+      if (my === token) await renderHome(root, app, { ...route, moved });
+    }
+  } catch (e) {
+    console.error(e);
+    root.replaceChildren(Object.assign(document.createElement('p'), { className: 'boot-error', textContent: '화면을 여는 중에 문제가 생겼어요. 새로고침해 주세요.' }));
+  }
+  if (scroll || location.hash) {
+    if (location.hash && location.hash.length > 1) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
+    else window.scrollTo(0, 0);
+    document.getElementById('main')?.focus?.({ preventScroll: true });
+  }
 }
 
-async function start() {
-  const { local, session } = stores();
-  // 묻는 동안 예고 화면 모듈도 같이 받는다(기다리는 시간이 겹치게) — 이미 시작한 것이 분명하면 받지 않는다
-  const early = root.classList.contains('s2-teaser') ? import('./views/teaser.js').catch(() => null) : null;
-  const pick = await decideScreen({ url: new URL('./notice.json', import.meta.url).href, local, session });
-  if (pick.source === 'local') console.info('[키우기] 서버 시각을 받지 못해 이 기기 시계로 화면을 골랐어요.');
-  root.dataset.clock = pick.source;
-  paint(pick.screen);
-  if (pick.screen === 's2') { await import('./s2-app.js'); return; }
-  const mod = (await early) || await import('./views/teaser.js');
-  mod.renderTeaser(document.getElementById('app'), {
-    now: () => Date.now() + pick.offset,
-    // 카운트다운이 끝나면(= 서버 시각 12월 1일 0시) 한 번 새로 고쳐 시즌 2 화면으로
-    onStart: () => { if (Date.now() + pick.offset >= LAUNCH_AT && markStarted({ source: pick.source, local, session })) location.reload(); },
-  });
-}
-
-start().catch((e) => {
-  console.error(e);
-  document.getElementById('app').replaceChildren(Object.assign(document.createElement('p'), { className: 'boot-error', textContent: '화면을 여는 중에 문제가 생겼어요. 새로고침해 주세요.' }));
+// 사이트 안 링크 가로채기
+document.addEventListener('click', (e) => {
+  const a = e.target.closest?.('a[data-link]');
+  if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || a.target === '_blank') return;
+  const url = new URL(a.href, location.href);
+  if (url.origin !== location.origin) return;
+  e.preventDefault();
+  if (url.pathname === location.pathname && url.hash) {
+    history.replaceState(null, '', url.pathname + location.search + url.hash);
+    const target = document.getElementById(decodeURIComponent(url.hash.slice(1)));
+    target?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    // 머리줄의 찾기 단추(#find): 찾기 칸으로 가면서 바로 적을 수 있게
+    target?.querySelector('input')?.focus({ preventScroll: true });
+    return;
+  }
+  app.navigate(url.pathname + url.search + url.hash);
 });
+
+// #find 같은 같은 페이지 안 이동은 다시 그리지 않는다(쓰던 찾기 글이 지워지지 않게)
+window.addEventListener('popstate', () => { if (location.pathname + location.search === lastPath) return; render(); });
+
+// 빠르게: 화면 모듈을 받는 동안 몬스터 목록·그림 목록을 미리 묻는다(지도 파일은 index.html 이 처음부터 미리 받는다)
+import('./views/monster-ui.js').then((m) => m.monsterCtx(BASE)).catch(() => {});
+render();
