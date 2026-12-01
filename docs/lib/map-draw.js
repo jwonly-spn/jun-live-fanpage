@@ -6,7 +6,7 @@
 //  · 바탕(2026-11-15 Codex 대륙 그림): docs/s2/continent.webp 를 깔고, DJ 땅만 물감 층(renderOverlay — 120×75 격자를 8배로 그린 투명 층)을 늘려 덧칠한다.
 //    물감은 docs/s2/land.png(땅 = 불투명)로 잘라 바다·호수·강 위로 넘치지 않는다. 그림을 못 받으면 예전처럼 컴퓨터가 그린 대륙·산·나무(renderMap).
 import { h } from './dom.js';
-import { terrain, paperTexture, fieldsOf, mixFields, renderMap, renderOverlay, labelsOf, coloniesOf, colonyText, capOf, pctText, cssColor, landFromGrid, setDefaultLand } from './map-core.js';
+import { terrain, paperTexture, fieldsOf, mixFields, renderMap, renderOverlay, labelsOf, coloniesOf, colonyText, capOf, cssColor, landFromGrid, setDefaultLand } from './map-core.js';
 
 const reduceMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const landKey = (land) => { let s = land.length; for (let i = 0; i < land.length; i++) if (land[i]) s = (Math.imul(s, 31) + i) | 0; return s; };
@@ -169,12 +169,10 @@ export class MapStage {
     const keep = new Set();
     for (const l of L) {
       let el = old.get(l.key);
-      if (!el) { el = h('div', { class: 's2-label', dataset: { key: l.key } }, h('b'), h('small')); box.append(el); }
+      // 이름만(2026-12-01 사용자 "지도에는 몇 포인트 점수 이런 거 빼자" — 땅 %·오늘 바뀐 % 는 전황 띠·땅 순위에만)
+      if (!el) { el = h('div', { class: 's2-label', dataset: { key: l.key } }, h('b')); box.append(el); }
       keep.add(l.key);
       el.querySelector('b').textContent = l.name;
-      const delta = Number.isFinite(l.dayDelta) && Math.abs(l.dayDelta) >= 0.05 ? ` ${l.dayDelta > 0 ? '▲' : '▼'}${Math.abs(Math.round(l.dayDelta * 10) / 10).toFixed(1)}` : '';
-      el.querySelector('small').textContent = pctText(l.pct) + delta;
-      el.classList.toggle('up', l.dayDelta > 0.05); el.classList.toggle('down', l.dayDelta < -0.05);
       el.style.left = `${(l.x * 100).toFixed(2)}%`; el.style.top = `${(l.y * 100).toFixed(2)}%`;
       el.style.fontSize = `max(12px, ${Math.min(3.1, 1.6 + Math.sqrt(l.cells) * 0.045).toFixed(2)}cqi)`;
       el.dataset.cells = String(l.cells);
@@ -190,7 +188,7 @@ export class MapStage {
     // 이름표가 새 자리로 옮겨 가는 동안(0.6초 — styles.css)엔 자리가 덜 정해져 있어 끝난 뒤 한 번 더
     clearTimeout(this.again); this.again = setTimeout(() => this.#declutter(), 700);
   }
-  // 이름표가 겹치면 비킨다: DJ 이름(넓은 땅 먼저)을 위·아래로 조금 옮기고, 그래도 겹치면 % 줄을 숨긴다.
+  // 이름표가 겹치면 비킨다: DJ 이름(넓은 땅 먼저)을 위·아래로 조금 옮긴다(12/1 부터 이름표에 % 줄이 없다 — is-tight 는 예전 모양용).
   //  식민지 글은 DJ 이름 다음 — 위·아래·옆으로 옮겨 보고 자리가 없으면 숨긴다(줄무늬와 땅 순위에는 그대로 보인다).
   #declutter() {
     const box = this.labelBox, W = box.clientWidth, H = box.clientHeight;

@@ -74,6 +74,11 @@ function mapHero(app) {
   // 지도 위 안내(시즌 전 등)는 밀어 보는 지도 밖 틀에 — 휴대폰에서도 보이는 칸 한가운데
   const overlay = h('div', { class: 's2-map-overlay', hidden: true });
   const scroller = h('div', { class: 's2-map-scroll', tabindex: '0', role: 'region', 'aria-label': '영토 지도' }, stage);
+  // 휴대폰 크게 보기(2026-12-01 사용자 "모바일에서 보기가 어렵더라. 크게 보기 같은 게 있으면"): 단추나 지도를 누르면 화면 가득 — 넓은 화면(900px 이상)은 단추가 숨는다.
+  //  단추는 지도 바로 아래(지도 위에 두면 그 자리에 땅이 생겼을 때 가린다 — 사용자)
+  const narrow = () => typeof matchMedia === 'function' && matchMedia('(max-width: 899px)').matches;
+  const bigOpen = h('button', { type: 'button', class: 's2-big-open', onclick: () => openBig(stage, scroller, bigOpen) }, icon('search', { size: 17 }), '지도 크게 보기');
+  scroller.addEventListener('click', () => { if (narrow() && !stage.closest('.s2-big')) openBig(stage, scroller, bigOpen); });
   const frame = h('div', { class: 's2-map-frame' }, scroller, overlay);
   const hint = h('p', { class: 's2-pan-hint' }, icon('arrow', { size: 14 }), '옆으로 밀어서 지도 전체를 보세요');
   const legend = h('ul', { class: 's2-legend', 'aria-label': '지도 보는 법' },
@@ -81,7 +86,7 @@ function mapHero(app) {
     h('li', null, h('i', { class: 'lg-dj' }), 'DJ 땅(물감으로 칠해요)'),
     h('li', null, h('i', { class: 'lg-col' }), '식민지(이긴 DJ 색 + 원래 주인 줄무늬)'),
     h('li', null, h('i', { class: 'lg-cap' }), '성 = 기지 1%(식민지가 되지 않아요)'));
-  const el = h('section', { class: 's2-map-hero', 'aria-labelledby': 's2-title' }, h('div', { class: 's2-map-wrap' }, head, hud, frame), h('div', { class: 's2-under' }, hint, legend));
+  const el = h('section', { class: 's2-map-hero', 'aria-labelledby': 's2-title' }, h('div', { class: 's2-map-wrap' }, head, hud, frame, bigOpen), h('div', { class: 's2-under' }, hint, legend));
   el.querySelector('.s2-title').id = 's2-title';
 
   const podium = h('ol', { class: 's2-podium', 'aria-label': '땅 순위 1~3위' });
@@ -166,6 +171,62 @@ function mapHero(app) {
       schedule();
     },
   };
+}
+
+// ---- 지도 크게 보기(휴대폰) ----
+//  같은 지도(stage — MapStage 가 그린 캔버스·이름표)를 화면 가득한 창으로 옮겼다가, 닫으면 제자리(home)로 되돌린다(다시 그리지 않는다 — 이름표는 MapStage 의 ResizeObserver 가 다시 놓는다).
+//  크기 세 단계: 전체(화면 너비) · 크게(화면 높이에 맞춤 — 처음) · 더 크게. 손가락으로 밀어 본다. 휴대폰 뒤로 가기·Esc·닫기 단추로 닫는다.
+const BIG_LEVELS = ['전체', '크게', '더 크게'];
+function openBig(stage, home, opener) {
+  if (stage.closest('.s2-big')) return;
+  let level = 1, pushed = false, tipTimer = 0;
+  const scroll = h('div', { class: 's2-big-scroll', tabindex: '0', role: 'region', 'aria-label': '영토 지도 — 손가락으로 밀어서 둘러보기' });
+  const pad = h('div', { class: 's2-big-pad' });
+  scroll.append(pad);
+  const levelText = h('span', { class: 's2-big-level', 'aria-live': 'polite' });
+  const minus = h('button', { type: 'button', class: 's2-big-btn', 'aria-label': '작게 보기', onclick: () => zoom(-1) }, h('span', { 'aria-hidden': 'true' }, '−'));
+  const plus = h('button', { type: 'button', class: 's2-big-btn', 'aria-label': '크게 보기', onclick: () => zoom(1) }, icon('plus', { size: 18 }));
+  const closer = h('button', { type: 'button', class: 's2-big-btn s2-big-close', onclick: () => close(false) }, icon('close', { size: 18 }), '닫기');
+  const tip = h('p', { class: 's2-big-tip' }, '손가락으로 밀어서 둘러보세요');
+  const box = h('div', { class: 's2-big', role: 'dialog', 'aria-modal': 'true', 'aria-label': '영토 지도 크게 보기' },
+    h('div', { class: 's2-big-bar' }, h('b', { class: 's2-big-title' }, icon('map', { size: 18 }), '영토 지도'), h('div', { class: 's2-big-tools' }, minus, levelText, plus), closer),
+    scroll, tip);
+  const widthAt = (n) => {
+    const W = scroll.clientWidth, H = scroll.clientHeight, fitH = Math.round(H * 1.6);
+    return n === 0 ? W : Math.max(W, n === 1 ? fitH : Math.round(fitH * 1.6));
+  };
+  // 크기를 바꿔도 보고 있던 곳이 가운데에 남게
+  const size = (center) => {
+    const cx = center ? center[0] : (scroll.scrollLeft + scroll.clientWidth / 2) / Math.max(1, scroll.scrollWidth);
+    const cy = center ? center[1] : (scroll.scrollTop + scroll.clientHeight / 2) / Math.max(1, scroll.scrollHeight);
+    stage.style.width = `${widthAt(level)}px`;
+    levelText.textContent = BIG_LEVELS[level];
+    minus.disabled = level === 0; plus.disabled = level === BIG_LEVELS.length - 1;
+    scroll.scrollLeft = cx * scroll.scrollWidth - scroll.clientWidth / 2;
+    scroll.scrollTop = cy * scroll.scrollHeight - scroll.clientHeight / 2;
+  };
+  const zoom = (d) => { const n = Math.max(0, Math.min(BIG_LEVELS.length - 1, level + d)); if (n !== level) { level = n; size(); } };
+  const onResize = () => size();
+  const onKey = (e) => { if (e.key === 'Escape') close(false); };
+  const onPop = () => close(true);
+  function close(fromHistory) {
+    if (!box.isConnected) return;
+    clearTimeout(tipTimer);
+    window.removeEventListener('resize', onResize); document.removeEventListener('keydown', onKey); window.removeEventListener('popstate', onPop);
+    stage.style.width = ''; home.append(stage); box.remove();
+    document.documentElement.classList.remove('s2-big-on');
+    try { opener.focus({ preventScroll: true }); } catch { /* 비움 */ }
+    if (!fromHistory && pushed && history.state?.s2big) history.back(); // 주소는 그대로 — app.js popstate 는 같은 주소면 다시 그리지 않는다
+  }
+  document.documentElement.classList.add('s2-big-on');
+  document.body.append(box);
+  pad.append(stage);
+  size([0.5, 0.5]);
+  try { history.pushState({ ...(history.state || {}), s2big: true }, ''); pushed = true; } catch { /* 비움 */ }
+  window.addEventListener('resize', onResize); document.addEventListener('keydown', onKey); window.addEventListener('popstate', onPop);
+  tipTimer = setTimeout(() => tip.classList.add('is-gone'), 2600);
+  scroll.addEventListener('pointerdown', () => tip.classList.add('is-gone'), { once: true });
+  closer.focus({ preventScroll: true });
 }
 
 // ---- 몬스터 순위(2026-12-01 사용자 "몬스터들 레벨별로, 해당 몬스터의 주인 아이디"): 아이디를 만든 청취자의 몬스터를 레벨 높은 순으로 ----
