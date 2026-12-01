@@ -467,3 +467,67 @@ html:has(body[data-route="watch"]), html:has(body[data-route="live"]) { backgrou
 .bv-unofficial { margin: 0; font-size: 12px; color: var(--text-3); }
 body[data-route="watch"] .fp-foot, body[data-route="live"] .fp-foot { margin-top: 24px; }
 @media (prefers-reduced-motion: reduce) { .s2-boss-dot.is-fight, .bv-msg small::before { animation: none; } }
+
+/* ---------- 영지전 FX(2026-12-01 사용자 "영지전에 걸맞는 FX효과") ----------
+   모두 CSS 만(그림 파일·스크립트 없음) · 누르는 것을 막지 않음(pointer-events: none) · 움직임 줄이기 설정이면 멈춘 모습만.
+   ① 화면 전체에 위로 떠오르는 불씨 두 겹 ② 지도 액자 둘레의 횃불 빛(일렁임) ③ 제목 금속 글자에 빛이 한 번씩 스침
+   ④ 칸 제목 금색 줄이 숨 쉬듯 ⑤ 땅·몬스터 순위 1~3등 줄에 빛이 비스듬히 스침 ⑥ "싸우는 중" 보스 점이 북소리처럼 퍼짐 ⑦ 가장 새 지도 소식에 붉은 불빛 */
+body::before, body::after { content: ""; position: fixed; inset: 0 0 -460px; will-change: transform; z-index: 0; pointer-events: none; background-repeat: repeat; }
+body::before {
+  background-image:
+    radial-gradient(3px 3px at 12% 88%, rgba(255, 170, 90, .95), rgba(255, 110, 50, .35) 45%, transparent 75%),
+    radial-gradient(2.4px 2.4px at 37% 64%, rgba(255, 210, 130, .85), transparent 75%),
+    radial-gradient(3.6px 3.6px at 68% 92%, rgba(255, 130, 60, .85), rgba(220, 70, 30, .3) 45%, transparent 75%),
+    radial-gradient(2.6px 2.6px at 86% 41%, rgba(255, 190, 100, .8), transparent 75%),
+    radial-gradient(3px 3px at 54% 18%, rgba(255, 150, 70, .75), transparent 75%),
+    radial-gradient(2.2px 2.2px at 24% 34%, rgba(255, 200, 120, .7), transparent 75%);
+  background-size: 360px 460px;
+  animation: fx-embers 22s linear infinite;
+  opacity: .8;
+}
+body::after {
+  background-image:
+    radial-gradient(2px 2px at 22% 30%, rgba(255, 220, 150, .7), transparent 75%),
+    radial-gradient(2.8px 2.8px at 74% 76%, rgba(255, 140, 60, .7), transparent 75%),
+    radial-gradient(2px 2px at 48% 52%, rgba(255, 180, 90, .6), transparent 75%);
+  background-size: 260px 340px;
+  animation: fx-embers2 34s linear infinite; animation-delay: -12s;
+  opacity: .7;
+}
+#app { position: relative; z-index: 1; }
+@keyframes fx-embers { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(0, -460px, 0); } }
+@keyframes fx-embers2 { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(0, -340px, 0); } }
+html::after { content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none; background: linear-gradient(to top, rgba(150, 45, 20, .16), transparent 32%); }
+
+.s2-map-frame::before { content: ""; position: absolute; inset: -2px; z-index: -1; border-radius: inherit; pointer-events: none;
+  box-shadow: 0 0 34px 2px rgba(214, 104, 52, .28), 0 0 90px 10px rgba(150, 50, 25, .18); animation: fx-torch 3.8s ease-in-out infinite alternate; }
+@keyframes fx-torch { 0% { opacity: .55; } 30% { opacity: .9; } 55% { opacity: .65; } 80% { opacity: 1; } 100% { opacity: .7; } }
+
+.s2-title { background: linear-gradient(100deg, var(--text) 0%, var(--text) 40%, #fff3d2 48%, var(--gold) 52%, var(--text) 60%, var(--text) 100%); background-size: 260% 100%; background-position: 100% 0;
+  -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: none; filter: drop-shadow(0 3px 1px #090b0d); animation: fx-shine 7s ease-in-out infinite; }
+@keyframes fx-shine { 0%, 62% { background-position: 100% 0; } 100% { background-position: 0 0; } }
+
+.sec-title { animation: fx-banner 4.5s ease-in-out infinite; }
+@keyframes fx-banner { 0%, 100% { border-left-color: var(--gold); box-shadow: -6px 0 14px -8px rgba(216, 187, 124, 0); } 50% { border-left-color: #f0d49a; box-shadow: -6px 0 16px -6px rgba(216, 187, 124, .55); } }
+
+.s2-rank > li:nth-child(-n+3):not(.is-wild) .s2-rank-row, .s2-mrank-row.is-top { position: relative; overflow: hidden; isolation: isolate; }
+.s2-rank > li:nth-child(-n+3):not(.is-wild) .s2-rank-row::after, .s2-mrank-row.is-top::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(105deg, transparent 38%, color-mix(in srgb, var(--rank-metal) 22%, transparent) 50%, transparent 62%); background-size: 300% 100%; background-position: 120% 0;
+  animation: fx-glint 6s ease-in-out infinite; }
+.s2-rank > li:nth-child(2) .s2-rank-row::after, .s2-mrank-row.is-top2::after { animation-delay: .5s; }
+.s2-rank > li:nth-child(3) .s2-rank-row::after, .s2-mrank-row.is-top3::after { animation-delay: 1s; }
+@keyframes fx-glint { 0%, 70% { background-position: 120% 0; } 100% { background-position: -20% 0; } }
+.s2-rank > li:nth-child(1) .s2-rank-n, .s2-mrank-row.is-top1 .s2-mrank-n { text-shadow: 0 2px 2px #000, 0 0 14px rgba(216, 187, 124, .55); }
+
+.s2-boss-dot.is-fight { box-shadow: 0 0 0 0 rgba(214, 80, 52, .7); animation: fx-drum 1.6s ease-out infinite; }
+@keyframes fx-drum { 0% { box-shadow: 0 0 0 0 rgba(214, 80, 52, .7); } 70%, 100% { box-shadow: 0 0 0 9px rgba(214, 80, 52, 0); } }
+
+.s2-feed > li:first-child:not(.is-empty) { position: relative; padding-left: 12px; }
+.s2-feed > li:first-child:not(.is-empty)::before { content: ""; position: absolute; left: 0; top: 18%; bottom: 18%; width: 3px; border-radius: 3px; pointer-events: none;
+  background: var(--accent-text); box-shadow: 0 0 10px 1px rgba(214, 90, 60, .6); animation: fx-torch 2.6s ease-in-out infinite alternate; }
+
+@media (prefers-reduced-motion: reduce) {
+  body::before, body::after, .s2-map-frame::before, .s2-title, .sec-title,
+  .s2-rank > li:nth-child(-n+3):not(.is-wild) .s2-rank-row::after, .s2-mrank-row.is-top::after, .s2-boss-dot.is-fight, .s2-feed > li:first-child:not(.is-empty)::before { animation: none; }
+  .s2-title { background-position: 100% 0; }
+}
