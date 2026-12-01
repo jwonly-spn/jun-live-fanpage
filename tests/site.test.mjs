@@ -97,16 +97,16 @@ test('index.html = 404.html(SPA) · 보안 규칙 · 사이트 이름 "스푼 DJ
 
 test('첫 화면(spec.md 7절): 지도 → 바로 아래 아이디 찾기 → 땅 순위·소식 → 넓히는 법 · 지도는 tr-snap/map.json 을 3분마다 · 1등 상 문구 · 남은 날', async () => {
   const { HOME_SECTIONS } = await import('../docs/views/home.js');
-  assert.deepEqual(HOME_SECTIONS, ['mapHero', 'findSection', 'boardSection', 'howSection']);
+  assert.deepEqual(HOME_SECTIONS, ['mapHero', 'findSection', 'rankSection', 'monsterRankSection', 'howSection', 'feedSection']);
   const home = await text('views/home.js');
-  assert.match(home, /main\.append\(hero\.el, findSection\(app, route\.id, [^)]*\)[^,]*\), hero\.board, howSection\(app\)\)/, '차례는 그대로(찾기 칸에 시즌 1 주소 안내만 더함 — 2026-11-16)');
+  assert.match(home, /main\.append\(hero\.el, findSection\(app, route\.id, [^)]*\)[^,]*\), hero\.rank, monsterRankSection\(app\), howSection\(app\), hero\.feed\)/, '차례: 찾기 → 땅 순위 → 몬스터 순위 → 넓히는 법 → 지도 소식(맨 아래 — 2026-12-01)');
   assert.match(home, /readMapFile\(\{ fresh \}\)/); assert.match(home, /visibilitychange/, '화면이 숨으면 쉬고 다시 보이면 읽는다');
   const api = await import('../docs/api.js');
   assert.equal(api.MAP_URL, 'https://aksegkhhugqvvaidgvro.supabase.co/storage/v1/object/public/tr-snap/map.json');
   assert.equal(api.MAP_POLL_MS, 3 * 60e3);
   const mc = await import('../docs/lib/map-core.js');
   assert.equal(mc.PRIZE_TEXT, '1등 DJ에게 먼치킨 한 달 무료 이용권 + 상금 486스푼');
-  for (const s of ['땅 순위', '지도 소식', '아이디로 몬스터 찾기', '땅은 이렇게 넓혀요', '!산책', '!훈련 500', '!대표 이름', '!몬스터', '!참전']) assert.ok(home.includes(s), s);
+  for (const s of ['땅 순위', '몬스터 순위', '지도 소식', '아이디로 몬스터 찾기', '땅은 이렇게 넓혀요', '!산책', '!훈련 500', '!대표 이름', '!몬스터', '!참전']) assert.ok(home.includes(s), s);
   // 봇 명령어 목록과 같은 이름·뜻(검수 L14 · S7b): !냥 · !아이디 · !산책 1(데려가기·싸운다·1번 길) / !산책 2(지나가기·도망간다·2번 길)
   for (const s of ["cmd('!냥', '가진 냥 보기')", "cmd('!아이디 밤톨'", "cmd('!산책 1', '데려가기 · 싸운다 · 1번 길", "cmd('!산책 2', '지나가기 · 도망간다 · 2번 길"]) assert.ok(home.includes(s), s);
   // 2026-11-27 사용자 "산책은 10분 마다 훈련은 그냥 언제든" + 몬스터 골라 훈련(봇 !훈련 홍룡이 500 · !훈련 불 500): 산책·훈련을 묶은 글은 없다
@@ -162,7 +162,7 @@ test('모양: 보안 규칙상 style 속성을 쓰지 않고(위치·색은 CSSO
   const css = await text('styles.css');
   for (const cls of ['kg-unofficial', 'kg-topnote', 'kg-topnote-text', 'kg-topnote-x', 'fp-top', 'fp-logo', 'fp-foot-legal', 'kg-cmd', 'toast',
     's2-map-hero', 's2-map-head', 's2-map-scroll', 's2-map-stage', 's2-canvas', 's2-labels', 's2-label', 's2-col', 's2-map-overlay', 's2-legend', 's2-clock', 's2-prize',
-    's2-board', 's2-rank', 's2-rank-row', 's2-feed', 's2-find', 's2-find-form', 's2-input', 's2-person', 's2-lead', 's2-mon-row', 's2-how-card', 's2-cmds', 's2-ring-line',
+    's2-board', 's2-rank', 's2-rank-row', 's2-feed', 's2-mrank', 's2-mrank-row', 's2-mrank-id', 's2-find', 's2-find-form', 's2-input', 's2-person', 's2-lead', 's2-mon-row', 's2-how-card', 's2-cmds', 's2-ring-line',
     'mon-art', 'mon-ph-ball', 'mon-ph-pips', 'mon-type', 'mon-soon', 's2-dex-banner', 's2-type', 's2-species', 's2-sp', 's2-stages', 's2-growth-list',
     's2-intro', 's2-intro-text', 's2-sp-head', 's2-rare', 's2-chips', 's2-lore', 's2-lore-in', 's2-lore-text', 's2-lore-stages', 's2-lore-stage', 's2-lore-dex', 's2-lore-locked'])
     assert.match(css, new RegExp(`\\.${cls}[\\s{.:,\\[]`), cls);

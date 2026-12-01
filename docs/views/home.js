@@ -1,11 +1,11 @@
-// 첫 화면(시즌 2 "몬스터 영토전" — spec.md 7절): 영토 지도를 화면 가득 → 바로 아래 아이디로 몬스터 찾기 → 땅 순위 · 지도 소식 → 땅을 넓히는 법.
+// 첫 화면(시즌 2 "몬스터 영토전" — spec.md 7절): 영토 지도를 화면 가득 → 바로 아래 아이디로 몬스터 찾기 → 땅 순위 → 몬스터 순위 → 땅을 넓히는 법 → 지도 소식(맨 아래 — 2026-12-01 사용자).
 //  · 지도 = 영토 서버의 tr-snap/map.json(api.js readMapFile). 3분마다 다시 읽고(화면이 숨어 있으면 쉼) 바뀌면 경계가 번지듯 바뀐다(lib/map-draw.js).
 //  · 지도 파일이 아직 없으면(시즌 시작 전) 아무도 없는 대륙 + "12월 1일 0시에 시작해요".
 //  · 맨 위 "지금 보스전" 띠(판이 있을 때만 — kiugi 함수 fights, 15초마다) → 보스전 보기(views/boss.js).
 //  · 아이디 찾기 = kiugi 함수 search(아이디와 몬스터만 — 스푼 계정 정보는 없음). 주소 ?id= 로 와도 바로 찾는다.
 import { h, icon, lines, ph, dots } from '../lib/dom.js';
 import { relativeTime, formatDate } from '../lib/text.js';
-import { kiugiApi, readMapFile, pollMs, isDemo, MAP_WAKE_MS } from '../api.js';
+import { kiugiApi, readMapFile, readTopMonsters, pollMs, isDemo, MAP_WAKE_MS } from '../api.js';
 import { parseMap, emptyMap, sameMap, ranking, seasonClock, clockText, pctText, deltaText, cssColor, f1 } from '../lib/map-core.js';
 import { MapStage, loadMapArt } from '../lib/map-draw.js';
 import { ID_QUERY, cleanId } from '../lib/route.js';
@@ -15,15 +15,16 @@ import { RING, TYPE, sortMonsters } from '../lib/monsters.js';
 import { nightTop, siteFoot, secHead, ilink, errorBox, loading, SEASON_TITLE } from './common.js';
 import { monsterCtx, monsterArtEl, stageName, typeChip, rareChip, statLine, soonNote } from './monster-ui.js';
 
-// 차례: 지도(화면 가득) → 바로 아래 아이디 찾기 → 땅 순위·지도 소식 → 땅을 넓히는 법
-export const HOME_SECTIONS = ['mapHero', 'findSection', 'boardSection', 'howSection'];
+// 차례(2026-12-01 사용자 "지도 소식을 제일 밑에 두고 땅순위 -> 몬스터 순위 -> 지도소식"): 지도 → 아이디 찾기 → 땅 순위 → 몬스터 순위 → 땅을 넓히는 법 → 지도 소식
+export const HOME_SECTIONS = ['mapHero', 'findSection', 'rankSection', 'monsterRankSection', 'howSection', 'feedSection'];
+export const TOP_SHOW = 10; // 몬스터 순위: 처음 10마리 · [더 보기]로 30마리까지
 export const EMPTY_FIND = '아이디를 찾지 못했어요. 방송에서 만든 이번 시즌 아이디(예: 밤톨#먼치)가 맞는지 확인해 주세요.';
 export const NO_MONSTER = '아직 몬스터가 없어요. 방송에서 !산책 으로 첫 몬스터를 만나 보세요.';
 
 export async function renderHome(root, app, route) {
   const main = h('main', { id: 'main', class: 's2-home', tabindex: '-1' });
   const hero = mapHero(app);
-  main.append(hero.el, findSection(app, route.id, route.moved === 'old' ? oldNote(app) : null), hero.board, howSection(app));
+  main.append(hero.el, findSection(app, route.id, route.moved === 'old' ? oldNote(app) : null), hero.rank, monsterRankSection(app), howSection(app), hero.feed);
   root.replaceChildren(...nightTop(app), main, siteFoot(app, '지도에는 참가한 방송의 이름과 땅 비율·경계·식민지만 보여요. 청취자 정보는 올라가지 않아요.'));
   document.title = `${SEASON_TITLE} · 스푼 DJ 키우기`;
   // 맨 위 "지금 보스전" 띠(판이 있을 때만 — 없으면 자리도 차지하지 않는다)
@@ -82,8 +83,9 @@ function mapHero(app) {
   el.querySelector('.s2-title').id = 's2-title';
 
   const rankList = h('ol', { class: 's2-rank' }), feedList = h('ul', { class: 's2-feed' }), boardNote = h('p', { class: 'note' });
-  const board = h('section', { class: 's2-board', 'aria-label': '땅 순위와 소식' },
-    h('div', { class: 's2-panel' }, secHead('땅 순위', '땅은 보스 토벌과 영지전으로만 움직여요.', null, { level: 'h2' }), rankList, boardNote),
+  const rank = h('section', { id: 'rank', class: 's2-board s2-board-rank', 'aria-label': '땅 순위' },
+    h('div', { class: 's2-panel' }, secHead('땅 순위', '땅은 보스 토벌과 영지전으로만 움직여요.', null, { level: 'h2' }), rankList, boardNote));
+  const feed = h('section', { id: 'feed', class: 's2-board s2-board-feed', 'aria-label': '지도 소식' },
     h('div', { class: 's2-panel' }, secHead('지도 소식', '보스 토벌 · 영지전 결과예요.', null, { level: 'h2' }), feedList));
 
   let ms = null, shown = null, timer = 0, lastRead = 0, failed = false;
@@ -136,7 +138,7 @@ function mapHero(app) {
   const onVis = () => { if (!el.isConnected) return stop(); if (document.visibilityState === 'visible' && Date.now() - lastRead > MAP_WAKE_MS) { clearTimeout(timer); tick(); } };
   function stop() { clearTimeout(timer); document.removeEventListener('visibilitychange', onVis); ms?.destroy(); }
   return {
-    el, board,
+    el, rank, feed,
     async start() {
       // Codex 대륙 그림(있으면 바탕 — 땅 칸도 이 그림 기준). 지도 파일은 index.html 이 이미 미리 받고 있다.
       ms = new MapStage(stage, { art: await loadMapArt(app.base) });
@@ -147,6 +149,35 @@ function mapHero(app) {
       schedule();
     },
   };
+}
+
+// ---- 몬스터 순위(2026-12-01 사용자 "몬스터들 레벨별로, 해당 몬스터의 주인 아이디"): 아이디를 만든 청취자의 몬스터를 레벨 높은 순으로 ----
+//  데이터 = 데이터베이스 함수 kg_top_monsters(api.js readTopMonsters — 메인에 보이는 방송만 · 30마리). 처음 한 번 읽는다.
+function monsterRankSection(app) {
+  const list = h('ol', { class: 's2-mrank' }), out = h('div', { class: 's2-mrank-out', 'aria-live': 'polite' }, loading('불러오는 중…'));
+  const el = h('section', { id: 'monsters', class: 's2-mrank-sec', 'aria-labelledby': 's2-mrank-h' },
+    secHead('몬스터 순위', '레벨이 높은 몬스터부터예요. 아이디를 누르면 그 청취자의 몬스터를 모두 볼 수 있어요.', ilink(app.link({ name: 'dex' }), { class: 'btn btn-line btn-sm' }, icon('book', { size: 16 }), '몬스터 도감'), { id: 's2-mrank-h' }),
+    out);
+  const row = (ctx, m, n) => h('li', { class: 's2-mrank-row' + (n < 3 ? ` is-top is-top${n + 1}` : '') },
+    h('span', { class: 's2-mrank-n' }, String(n + 1)),
+    monsterArtEl(ctx, m.sp, m.stage, { size: 's' }),
+    h('span', { class: 's2-mrank-mon' }, h('b', null, stageName(ctx, m.sp, m.stage)), h('small', null, statLine(m))),
+    typeChip(m.sp.split('_')[0]),
+    h('span', { class: 's2-mrank-owner' }, m.lead ? h('em', { class: 's2-mrank-lead' }, '대표') : null,
+      ilink(app.link({ name: 'home', id: m.id }) + '#find', { class: 's2-mrank-id', 'aria-label': `주인 아이디 ${m.id}` }, m.id)));
+  (async () => {
+    try {
+      const [rows, ctx] = await Promise.all([readTopMonsters(), monsterCtx(app.base)]);
+      const good = rows.filter((m) => m && typeof m.id === 'string' && typeof m.sp === 'string' && Number.isSafeInteger(m.lv) && Number.isSafeInteger(m.stage));
+      if (!good.length) { out.replaceChildren(lines(h('p', { class: 'empty' }, '아직 순위에 오른 몬스터가 없어요. 방송에서 !아이디 를 만들고 !산책 으로 몬스터를 만나 보세요.'))); return; }
+      list.replaceChildren(...good.slice(0, TOP_SHOW).map((m, n) => row(ctx, m, n)));
+      const more = good.length > TOP_SHOW ? h('button', { type: 'button', class: 'btn btn-line btn-sm s2-mrank-more', onclick: () => { list.append(...good.slice(TOP_SHOW).map((m, n) => row(ctx, m, n + TOP_SHOW))); more.remove(); } }, `${good.length - TOP_SHOW}마리 더 보기`) : null;
+      out.replaceChildren(list, ...(more ? [more] : []));
+    } catch (e) {
+      out.replaceChildren(errorBox(e.message || '몬스터 순위를 불러오지 못했어요.'));
+    }
+  })();
+  return el;
 }
 
 // ---- 시즌 1 주소로 왔을 때(2026-11-16 화면 점검 S2) ----
@@ -231,9 +262,9 @@ function howSection(app) {
     secHead('땅은 이렇게 넓혀요', '모든 일은 방송 중에만 일어나요. 꺼진 방송의 땅은 그대로예요.', ilink(app.link({ name: 'dex' }), { class: 'btn btn-line btn-sm' }, icon('book', { size: 16 }), '몬스터 도감'), { id: 's2-how-h' }),
     h('ol', { class: 's2-how-list' },
       card('flag', '보스 토벌', '방송을 시작하고 30분 뒤부터 30분마다 보스가 나와요(2시간 방송이면 3번).', '대표 몬스터로 참전해 이기면 숲의 일부가 우리 땅, 지면 땅이 줄어요(하루 첫 실패만). 사람이 적으면 버프를 받아요. 아무도 못 싸운 보스는 그냥 지나가요. 그날 첫 승리는 땅이 4배, 둘째는 2배예요.'),
-      card('swords', '영지전', '다른 방송과 냥을 걸고 겨뤄요(가위바위보 · 하나빼기 · 몬스터 대전).', '이기면 진 방송 땅의 10%(+판돈 1만 냥마다 5%, 최대 25%)가 우리 식민지가 돼요.'),
+      card('swords', '영지전', '다른 방송과 냥을 걸고 겨뤄요(가위바위보 · 하나빼기 · 몬스터 대전).', '이기면 진 방송 땅의 10%(+판돈 1만 냥마다 5%, 최대 25%)가 우리 식민지가 돼요.', '방송 중에는 1시간마다 우리 방 대표팀 5마리가 다른 방 대표팀과 저절로 겨뤄요(자동 영지전). 이기면 식민지가 생기고, 져도 땅을 잃지 않아요.'),
       card('map', '식민지와 독립', '식민지는 이긴 DJ 색 위에 원래 주인 색 줄무늬로 칠해요.', '진 DJ가 나중에 그 DJ를 이기면 식민지를 모두 되찾아요. 기지 1%는 식민지가 되지 않아요.'),
-      card('trophy', '1등 상', '12월 31일에 땅이 가장 넓은 DJ에게 먼치킨 한 달 무료 이용권과 상금 486스푼을 드려요.', '같은 두 방송끼리 영지전은 하루 2번까지예요.')),
+      card('trophy', '1등 상', '12월 31일에 땅이 가장 넓은 DJ에게 먼치킨 한 달 무료 이용권과 상금 486스푼을 드려요.')),
     h('div', { class: 's2-cmds' },
       h('h3', null, '청취자는 방송 채팅에서'),
       h('ul', null,

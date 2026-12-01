@@ -66,6 +66,22 @@ export const kiugiApi = {
   fight: (id) => request('fights/' + encodeURIComponent(id), {}, { timeout: 10000 }),
 };
 
+// 몬스터 순위(2026-12-01): 데이터베이스 함수 kg_top_monsters(supabase/migrations/20261201_kg_top_monsters.sql) — 머리글 없는 GET(미리 묻기 없음 · 함수 호출 수를 쓰지 않음).
+//  → [{id, sp, stage, lv, lead}] 레벨 높은 순 30마리 · 실패는 ApiError
+export const TOP_URL = 'https://aksegkhhugqvvaidgvro.supabase.co/rest/v1/rpc/kg_top_monsters';
+export async function readTopMonsters({ fetchImpl = (u, o) => fetch(u, o), timeout = 8000 } = {}) {
+  if (isDemo()) return (await mock()).demoTop();
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), timeout);
+  try {
+    const r = await fetchImpl(`${TOP_URL}?apikey=${API_KEY}`, { signal: ctl.signal, cache: 'no-store' });
+    if (!r.ok) throw new ApiError(STATUS_MESSAGE[r.status] || '몬스터 순위를 불러오지 못했어요.', r.status);
+    const j = await r.json();
+    return Array.isArray(j) ? j : [];
+  } catch (e) {
+    if (e instanceof ApiError) throw e;
+    throw new ApiError(e?.name === 'AbortError' ? '몬스터 순위 응답이 늦어요.' : '몬스터 순위를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.', 0);
+  } finally { clearTimeout(timer); }
+}
 // 지도 파일 읽기 → json | null(아직 없음 — 시즌 시작 전) · 실패는 ApiError. fresh 면 브라우저 기억을 건너뛴다(1분마다 다른 주소).
 export async function readMapFile({ fresh = false, fetchImpl = (u, o) => fetch(u, o), timeout = 8000 } = {}) {
   if (isDemo()) return (await mock()).demoMap();

@@ -132,6 +132,11 @@ export const DEMO_PEOPLE = [
   { slug: 'cookie88', djName: '쿠키', id: '별빛#쿠키', lead: 'wind_01', monsters: [M('wind_01', 2, 21), M('fire_01', 2, 17), M('water_03', 1, 12), M('grass_01', 1, 9), M('electric_02', 1, 6), M('earth_03', 1, 5)] },
 ];
 const key = (s) => String(s ?? '').normalize('NFC').toLowerCase().replace(/\s+/g, '');
+// 몬스터 순위(rpc/kg_top_monsters 흉내): 모든 지어낸 사람의 몬스터를 레벨 높은 순으로 30마리
+export function demoTop() {
+  return DEMO_PEOPLE.flatMap((p) => p.monsters.map((m) => ({ id: p.id, sp: m.sp, stage: m.stage, lv: m.lv, lead: p.lead === m.sp })))
+    .sort((a, b) => b.lv - a.lv || b.stage - a.stage || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).slice(0, 30);
+}
 export async function handle(method, path, query = {}) {
   await new Promise((r) => setTimeout(r, 120));
   if (method === 'GET' && path === 'kiugi/search') {
