@@ -65,6 +65,8 @@ function bossStrip(app) {
 // ---- 지도 ----
 function mapHero(app) {
   const clock = h('p', { class: 's2-clock' }), prize = h('p', { class: 's2-prize' }), stamp = h('p', { class: 's2-stamp' });
+  // 전황 띠(2026-12-01 몰입 다듬기): 참가 방송 · 1위 · 숲 · 남은 날 — paint 가 채운다
+  const hud = h('dl', { class: 's2-hud', 'aria-label': '지금 전황' });
   const head = h('div', { class: 's2-map-head' },
     h('div', { class: 's2-head-a' }, h('p', { class: 's2-eyebrow' }, '키우기 시즌 2 · 12월 1일 ~ 12월 31일'), h('h1', { class: 's2-title' }, SEASON_TITLE)),
     h('div', { class: 's2-head-b' }, clock, prize, stamp));
@@ -79,12 +81,13 @@ function mapHero(app) {
     h('li', null, h('i', { class: 'lg-dj' }), 'DJ 땅(물감으로 칠해요)'),
     h('li', null, h('i', { class: 'lg-col' }), '식민지(이긴 DJ 색 + 원래 주인 줄무늬)'),
     h('li', null, h('i', { class: 'lg-cap' }), '성 = 기지 1%(식민지가 되지 않아요)'));
-  const el = h('section', { class: 's2-map-hero', 'aria-labelledby': 's2-title' }, h('div', { class: 's2-map-wrap' }, head, frame), h('div', { class: 's2-under' }, hint, legend));
+  const el = h('section', { class: 's2-map-hero', 'aria-labelledby': 's2-title' }, h('div', { class: 's2-map-wrap' }, head, hud, frame), h('div', { class: 's2-under' }, hint, legend));
   el.querySelector('.s2-title').id = 's2-title';
 
+  const podium = h('ol', { class: 's2-podium', 'aria-label': '땅 순위 1~3위' });
   const rankList = h('ol', { class: 's2-rank' }), feedList = h('ul', { class: 's2-feed' }), boardNote = h('p', { class: 'note' });
   const rank = h('section', { id: 'rank', class: 's2-board s2-board-rank', 'aria-label': '땅 순위' },
-    h('div', { class: 's2-panel' }, secHead('땅 순위', '땅은 보스 토벌과 영지전으로만 움직여요.', null, { level: 'h2' }), rankList, boardNote));
+    h('div', { class: 's2-panel' }, secHead('땅 순위', '땅은 보스 토벌과 영지전으로만 움직여요.', null, { level: 'h2' }), podium, rankList, boardNote));
   const feed = h('section', { id: 'feed', class: 's2-board s2-board-feed', 'aria-label': '지도 소식' },
     h('div', { class: 's2-panel' }, secHead('지도 소식', '보스 토벌 · 영지전 결과예요.', null, { level: 'h2' }), feedList));
 
@@ -101,19 +104,33 @@ function mapHero(app) {
       : null;
     overlay.hidden = !say;
     if (say) overlay.replaceChildren(h('div', { class: 's2-map-overlay-in' }, h('b', null, say[0]), h('span', null, dots(say[1], ', ')))); // 줄은 쉼표 뒤에서(2026-11-23)
-    // 순위
+    // 순위: 1~3위는 시상대(깃발 카드), 4위부터 목록
     const rows = ranking(map);
-    rankList.replaceChildren(...rows.map((d, n) => {
-      const sub = [d.colPct >= 0.05 ? `식민지 ${f1(d.colPct)}%` : '', d.ruledPct >= 0.05 ? `지배당하는 땅 ${f1(d.ruledPct)}%` : '', deltaText(d.dayDelta)].filter(Boolean).join(' · ');
+    const subOf = (d) => [d.colPct >= 0.05 ? `식민지 ${f1(d.colPct)}%` : '', d.ruledPct >= 0.05 ? `지배당하는 땅 ${f1(d.ruledPct)}%` : '', deltaText(d.dayDelta)].filter(Boolean).join(' · ');
+    podium.hidden = !rows.length;
+    podium.replaceChildren(...rows.slice(0, 3).map((d, n) => {
+      const sub = subOf(d);
+      const card = h('button', { type: 'button', class: 's2-pod-card', onclick: () => ms?.focus(d.key) },
+        h('span', { class: 's2-pod-flag', 'aria-hidden': 'true' }), h('span', { class: 's2-pod-rank' }, `${n + 1}위`), h('b', { class: 's2-pod-name' }, d.name),
+        h('span', { class: 's2-pod-pct' }, pctText(d.pct)), sub ? h('small', { class: 's2-pod-sub' }, dots(sub)) : null);
+      card.style.setProperty('--dj', cssColor(d.rgb)); // DJ 색(깃발·카드 위 빛) — CSSOM 으로만
+      return h('li', { class: `s2-pod s2-pod-${n + 1}` }, card);
+    }));
+    rankList.start = 4;
+    rankList.replaceChildren(...rows.slice(3).map((d, i) => { const n = i + 3;
+      const sub = subOf(d);
       const dot = h('span', { class: 's2-dot' }); dot.style.background = cssColor(d.rgb);
       return h('li', null, h('button', { type: 'button', class: 's2-rank-row' + (n === 0 ? ' is-top' : ''), onclick: () => ms?.focus(d.key) },
         h('span', { class: 's2-rank-n' }, String(n + 1)), dot,
         h('span', { class: 's2-rank-name' }, h('b', null, d.name), sub ? h('small', null, dots(sub)) : null),
         h('span', { class: 's2-rank-pct' }, pctText(d.pct))));
     }), h('li', { class: 'is-wild' }, h('div', { class: 's2-rank-row' }, h('span', { class: 's2-rank-n' }), h('span', { class: 's2-dot lg-wild' }), h('span', { class: 's2-rank-name' }, h('b', null, '숲'), h('small', null, '아무도 없는 땅')), h('span', { class: 's2-rank-pct' }, pctText(map.wildPct)))));
+    const lead = rows[0];
+    const stat = (k, v, cls = '') => [h('dt', null, k), h('dd', { class: cls }, v)];
+    hud.replaceChildren(...stat('참가 방송', `${rows.length}곳`), ...stat('선두', lead ? `${lead.name} ${pctText(lead.pct)}` : '아직 없음', 'is-lead'), ...stat('주인 없는 숲', pctText(map.wildPct)), ...stat('마감', '12월 31일 23:59'));
     boardNote.textContent = rows.length ? `12월 31일 밤 11시 59분에 가장 넓은 땅을 가진 DJ가 1등이에요. 땅이 같으면 그 땅에 먼저 닿은 DJ예요.` : '';
     lines(boardNote);
-    feedList.replaceChildren(...(map.feed.length ? map.feed.map((f) => h('li', null, h('span', null, dots(f.text)), f.at ? h('time', { datetime: new Date(f.at).toISOString() }, relativeTime(new Date(f.at).toISOString(), now)) : null))
+    feedList.replaceChildren(...(map.feed.length ? map.feed.map((f) => h('li', { class: /영지전|식민지|독립/.test(f.text) ? 'is-war' : /보스/.test(f.text) ? 'is-boss' : '' }, h('span', null, dots(f.text)), f.at ? h('time', { datetime: new Date(f.at).toISOString() }, relativeTime(new Date(f.at).toISOString(), now)) : null))
       : [h('li', { class: 'is-empty' }, c.state === 'before' ? '시즌이 시작되면 보스 토벌과 영지전 소식이 여기에 나와요.' : '아직 소식이 없어요.')]));
     const top = rows.slice(0, 5).map((d) => `${d.name} ${pctText(d.pct)}`).join(', ');
     ms?.setLabel(`영토 지도: ${top || '아직 땅을 가진 방송이 없어요'}${map.wildPct ? `, 숲 ${pctText(map.wildPct)}` : ''}`);
@@ -154,7 +171,8 @@ function mapHero(app) {
 // ---- 몬스터 순위(2026-12-01 사용자 "몬스터들 레벨별로, 해당 몬스터의 주인 아이디"): 아이디를 만든 청취자의 몬스터를 레벨 높은 순으로 ----
 //  데이터 = 데이터베이스 함수 kg_top_monsters(api.js readTopMonsters — 메인에 보이는 방송만 · 30마리). 처음 한 번 읽는다.
 function monsterRankSection(app) {
-  const list = h('ol', { class: 's2-mrank' }), out = h('div', { class: 's2-mrank-out', 'aria-live': 'polite' }, loading('불러오는 중…'));
+  const champs = h('ol', { class: 's2-champs', 'aria-label': '몬스터 순위 1~3위' });
+  const list = h('ol', { class: 's2-mrank', start: '4' }), out = h('div', { class: 's2-mrank-out', 'aria-live': 'polite' }, loading('불러오는 중…'));
   const el = h('section', { id: 'monsters', class: 's2-mrank-sec', 'aria-labelledby': 's2-mrank-h' },
     secHead('몬스터 순위', '레벨이 높은 몬스터부터예요. 아이디를 누르면 그 청취자의 몬스터를 모두 볼 수 있어요.', ilink(app.link({ name: 'dex' }), { class: 'btn btn-line btn-sm' }, icon('book', { size: 16 }), '몬스터 도감'), { id: 's2-mrank-h' }),
     out);
@@ -170,9 +188,18 @@ function monsterRankSection(app) {
       const [rows, ctx] = await Promise.all([readTopMonsters(), monsterCtx(app.base)]);
       const good = rows.filter((m) => m && typeof m.id === 'string' && typeof m.sp === 'string' && Number.isSafeInteger(m.lv) && Number.isSafeInteger(m.stage));
       if (!good.length) { out.replaceChildren(lines(h('p', { class: 'empty' }, '아직 순위에 오른 몬스터가 없어요. 방송에서 !아이디 를 만들고 !산책 으로 몬스터를 만나 보세요.'))); return; }
-      list.replaceChildren(...good.slice(0, TOP_SHOW).map((m, n) => row(ctx, m, n)));
+      const champ = (m, n) => h('li', { class: `s2-champ s2-champ-${n + 1} t-${m.sp.split('_')[0]}` },
+        h('span', { class: 's2-champ-rank' }, `${n + 1}위`),
+        h('span', { class: 's2-champ-art' }, monsterArtEl(ctx, m.sp, m.stage, { size: 'l', alt: stageName(ctx, m.sp, m.stage) })),
+        h('b', { class: 's2-champ-name' }, stageName(ctx, m.sp, m.stage)),
+        h('span', { class: 's2-champ-lv' }, `Lv.${m.lv}`),
+        h('small', { class: 's2-champ-stat' }, statLine(m)),
+        h('span', { class: 's2-champ-chips' }, typeChip(m.sp.split('_')[0]), m.lead ? h('em', { class: 's2-mrank-lead' }, '대표') : null),
+        ilink(app.link({ name: 'home', id: m.id }) + '#find', { class: 's2-mrank-id s2-champ-owner', 'aria-label': `주인 아이디 ${m.id}` }, m.id));
+      champs.replaceChildren(...good.slice(0, 3).map(champ));
+      list.replaceChildren(...good.slice(3, TOP_SHOW).map((m, i) => row(ctx, m, i + 3)));
       const more = good.length > TOP_SHOW ? h('button', { type: 'button', class: 'btn btn-line btn-sm s2-mrank-more', onclick: () => { list.append(...good.slice(TOP_SHOW).map((m, n) => row(ctx, m, n + TOP_SHOW))); more.remove(); } }, `${good.length - TOP_SHOW}마리 더 보기`) : null;
-      out.replaceChildren(list, ...(more ? [more] : []));
+      out.replaceChildren(champs, ...(good.length > 3 ? [list] : []), ...(more ? [more] : []));
     } catch (e) {
       out.replaceChildren(errorBox(e.message || '몬스터 순위를 불러오지 못했어요.'));
     }
