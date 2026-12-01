@@ -15,8 +15,8 @@ const skip = exe ? false : 'KIUGI_ELECTRON 이 없어 건너뜀(electron.exe 위
 const tool = fileURLToPath(new URL('../tools/shots.cjs', import.meta.url));
 const readLog = (dir) => { const f = path.join(dir, '기록.log'); return existsSync(f) ? readFileSync(f, 'utf8') : ''; };
 
-// 시즌 2 화면 — 2026-11-21(49fda6d)에 잰 값 그대로: [바탕, 글색, 초점 테두리(강조색)]
-const S2 = { light: ['rgb(241, 235, 223)', 'rgb(42, 34, 25)', 'rgb(168, 64, 44)'], dark: ['rgb(21, 18, 14)', 'rgb(239, 230, 214)', 'rgb(224, 128, 95)'] };
+// 2026-12-01 전황판 테마: [철/흑요석 바탕, 양피지색 글, 금색 초점 테두리].
+const S2 = { light: ['rgb(28, 30, 32)', 'rgb(242, 232, 216)', 'rgb(223, 195, 138)'], dark: ['rgb(16, 18, 20)', 'rgb(238, 228, 211)', 'rgb(222, 192, 132)'] };
 
 test('시즌 2 화면의 밝은·어두운 바탕·글색과 키보드 초점 테두리(강조색)는 그대로', { skip, timeout: 240e3 }, () => {
   const out = mkdtempSync(path.join(tmpdir(), 'kiugi-colors-'));

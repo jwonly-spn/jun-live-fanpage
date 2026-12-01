@@ -132,7 +132,7 @@ test('공유·검색용 머리 정보: 파비콘 · 테마 색 · 공통 미리�
   const index = await text('index.html');
   const meta = (attr, name) => new RegExp(`<meta ${attr}="${name.replace(/[.:]/g, '\\$&')}" content="([^"]*)">`).exec(index)?.[1];
   assert.match(index, /<link rel="icon" href="\/favicon\.ico">/);
-  assert.equal(meta('name', 'theme-color'), '#f1ebdf', '시즌 2 바탕색(2026-12-01 — 예고 때는 #07080f 로 시작해 app.js 가 바꿨다)');
+  assert.equal(meta('name', 'theme-color'), '#1c1e20', '시즌 2 전황판 기본 바탕색(2026-12-01)');
   assert.equal(meta('property', 'og:site_name'), '스푼 DJ 키우기');
   assert.match(meta('property', 'og:title'), /몬스터 영토전/);
   assert.match(meta('property', 'og:description'), /비공식 팬 사이트.*스푼 공식 서비스가 아니에요/, '미리보기 글에도 비공식');
