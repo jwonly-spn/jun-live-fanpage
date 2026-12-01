@@ -73,7 +73,7 @@ function mapHero(app) {
   const stage = h('div', { class: 's2-map-stage' });
   // 지도 위 안내(시즌 전 등)는 밀어 보는 지도 밖 틀에 — 휴대폰에서도 보이는 칸 한가운데
   const overlay = h('div', { class: 's2-map-overlay', hidden: true });
-  const scroller = h('div', { class: 's2-map-scroll', tabindex: '0', role: 'region', 'aria-label': '영토 지도(옆으로 밀어서 볼 수 있어요)' }, stage);
+  const scroller = h('div', { class: 's2-map-scroll', tabindex: '0', role: 'region', 'aria-label': '영토 지도' }, stage);
   const frame = h('div', { class: 's2-map-frame' }, scroller, overlay);
   const hint = h('p', { class: 's2-pan-hint' }, icon('arrow', { size: 14 }), '옆으로 밀어서 지도 전체를 보세요');
   const legend = h('ul', { class: 's2-legend', 'aria-label': '지도 보는 법' },
