@@ -5,11 +5,16 @@
 //    예전 식민지 글("○○ 땅 · △△ 지배 중")·줄무늬는 휴대폰에서 지도를 가려 없앴다(2026-12-02 사용자 "너무 거슬려") — 식민지는 지금 가진 DJ 색으로만.
 //    떨어진 땅마다 이름을 다는 것도 해 봤으나 이름이 여러 번 나와 지저분해(사용자 "너무 지저분한 거 같은데 다른 방법 없어?") 땅을 누르면 말풍선(showWho)으로.
 //  · 위치·크기는 CSSOM(el.style.left 등)으로만 바꾼다(HTML style 속성 아님 — 보안 규칙 그대로).
-//  · 바탕(2026-11-15 Codex 대륙 그림): docs/s2/continent.webp 를 깔고, DJ 땅은 잉크 경계 층(#ink — 2026-12-02, 옛 손채색 지도처럼 옅은 물감 · 경계 안쪽 물감 띠 · DJ 색 잉크 선 · 먹선)을
-//    그림 크기 그대로 길(Path2D)로 그려 곱하기로 덮는다. 경계 층은 docs/s2/land.png(땅 = 불투명)로 잘라 바다·호수·강 위로 넘치지 않는다. 그림을 못 받으면 예전처럼 컴퓨터가 그린 대륙·산·나무(renderMap).
+//  · 바탕(2026-11-15 Codex 대륙 그림): docs/s2/continent.webp 를 깔고, 그 위를 전략 게임 지도처럼(2026-12-02 사용자 "이 지도 진짜 이게 최선이야?"):
+//    대륙을 고정된 지방(map-core provincesOf — 늘 같은 나눔, 약 140개)으로 나눠 점선으로 긋고, DJ 땅은 지방째 칠한다(provinceView — 칸 자료는 그대로).
+//    왕국 = 진한 물감(곱하기 — 그림 선이 비친다) + 경계 안쪽 띠 + DJ 색 굵은 선 + 바깥 먹선 · 주인 없는 땅은 빛을 조금 빼 왕국이 도드라진다.
+//    층마다 docs/s2/land.png(땅 = 불투명)로 잘라 바다·호수·강 위로 넘치지 않는다. 그림을 못 받으면 예전처럼 컴퓨터가 그린 대륙·산·나무(renderMap).
+//  · 이름은 땅 덩어리 긴 쪽을 따라 기울이고(20도까지) 글자 사이를 벌린 명조(함렛) · 글자색은 그 DJ 색을 먹처럼 어둡게.
 import { h } from './dom.js';
-import { terrain, paperTexture, fieldsOf, mixFields, renderMap, bordersOf, shownAt, labelsOf, capOf, cssColor, WILD, landFromGrid, setDefaultLand } from './map-core.js';
+import { terrain, paperTexture, fieldsOf, mixFields, renderMap, bordersOf, provincesOf, provinceRings, provinceView, labelsOf, capOf, cssColor, WILD, landFromGrid, setDefaultLand } from './map-core.js';
 
+// 고리들(칸 단위) → 그림 크기 길
+const pathOf = (rings, sc) => { const p = new Path2D(); for (const r of rings) { p.moveTo(r[0] * sc, r[1] * sc); for (let i = 2; i < r.length; i += 2) p.lineTo(r[i] * sc, r[i + 1] * sc); p.closePath(); } return p; };
 const reduceMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const landKey = (land) => { let s = land.length; for (let i = 0; i < land.length; i++) if (land[i]) s = (Math.imul(s, 31) + i) | 0; return s; };
 const loadImage = (src) => new Promise((ok, no) => { const i = new Image(); i.decoding = 'async'; i.onload = () => ok(i); i.onerror = () => no(Error('그림을 받지 못했어요: ' + src)); i.src = src; });
@@ -57,21 +62,45 @@ export class MapStage {
     this.geo = art ? { w: map.w, h: map.h, S, CW, CH, tex, art, OW: art.W, OH: art.H } : { ...terrain(map.land, map.w, map.h), S, CW, CH, tex, art: null, OW: CW, OH: CH };
     this.geoKey = key;
     for (const c of this.canvases) { c.width = this.geo.OW; c.height = this.geo.OH; }
-    this.img = null; this.layer = null;
+    this.img = null; this.layer = null; this.P = null; this.provPath = null;
+    if (art) {
+      // 지방(땅 모양이 같으면 늘 같다) · 지방 경계 길(그림 크기)
+      const sc = this.geo.OW / map.w;
+      this.P = provincesOf(map.land, map.w, map.h);
+      this.provPath = pathOf(provinceRings(this.P, map.w, map.h), sc);
+    }
   }
   #draw(canvas, F, map) {
     const t0 = performance.now(), g = this.geo, cx = canvas.getContext('2d');
     if (g.art) {
-      // 잉크 경계 층(그림 크기 그대로 · 길로 그림) → 땅 모양으로 자름 → 바탕 그림 위에 곱하기(수채 물감처럼 그림의 선이 비쳐 보인다)
-      if (!this.layer) { const big = h('canvas'); big.width = g.OW; big.height = g.OH; this.layer = { big, bx: big.getContext('2d') }; }
+      // 전략 지도(2026-12-02): ① 그림 ② 주인 없는 땅은 빛을 빼 흐리게 ③ 왕국 = 지방째 물감(곱하기 — 그림 선이 비친다) + 경계 안쪽 띠 + DJ 색 굵은 선
+      //  ④ 지방 경계 점선 · 왕국 바깥 먹선. 층마다 land.png 로 잘라 바다·호수·강 위로 넘치지 않는다.
+      const sc = g.OW / map.w, k = sc / 8, W = g.OW, H = g.OH;
+      if (!this.layer) { const big = h('canvas'); big.width = W; big.height = H; this.layer = { big, bx: big.getContext('2d') }; }
       const { big, bx } = this.layer;
-      bx.globalCompositeOperation = 'source-over'; bx.clearRect(0, 0, g.OW, g.OH);
-      this.#ink(bx, F, g.OW / map.w);
-      bx.globalCompositeOperation = 'destination-in'; bx.drawImage(g.art.mask, 0, 0, g.OW, g.OH);
-      bx.globalCompositeOperation = 'source-over';
-      cx.globalCompositeOperation = 'source-over'; cx.drawImage(g.art.img, 0, 0, g.OW, g.OH);
-      cx.globalCompositeOperation = 'multiply'; cx.drawImage(big, 0, 0);
-      cx.globalCompositeOperation = 'source-over';
+      const begin = () => { bx.setTransform(1, 0, 0, 1, 0, 0); bx.globalAlpha = 1; bx.globalCompositeOperation = 'source-over'; bx.clearRect(0, 0, W, H); };
+      const put = (op, alpha = 1) => { bx.globalCompositeOperation = 'destination-in'; bx.drawImage(g.art.mask, 0, 0, W, H); cx.globalAlpha = alpha; cx.globalCompositeOperation = op; cx.drawImage(big, 0, 0); cx.globalAlpha = 1; cx.globalCompositeOperation = 'source-over'; };
+      const realms = [...bordersOf(F, 1)].map(([key, rings]) => ({ c: F.rgb.get(key) || [128, 128, 128], p: pathOf(rings, sc) }));
+      cx.globalCompositeOperation = 'source-over'; cx.drawImage(g.art.img, 0, 0, W, H);
+      // ② 주인 없는 땅: 회색으로 빛 빼기 + 아주 조금 어둡게
+      begin(); bx.fillStyle = 'rgb(126, 118, 106)'; bx.fillRect(0, 0, W, H);
+      bx.globalCompositeOperation = 'destination-out'; for (const r of realms) bx.fill(r.p, 'evenodd');
+      put('saturation', 0.4); put('multiply', 0.08);
+      // ③ 왕국
+      begin(); bx.lineJoin = 'round'; bx.lineCap = 'round';
+      for (const { c, p } of realms) {
+        bx.fillStyle = cssColor(c, 0.36); bx.fill(p, 'evenodd');
+        bx.save(); bx.clip(p, 'evenodd');
+        for (const [wd, a] of [[3.2, 0.14], [2, 0.18], [1.1, 0.26]]) { bx.lineWidth = wd * sc; bx.strokeStyle = cssColor(c, a); bx.stroke(p); }
+        bx.lineWidth = 0.52 * sc; bx.strokeStyle = cssColor(c.map((v) => Math.round(v * 0.5)), 1); bx.stroke(p);
+        bx.restore();
+      }
+      put('multiply');
+      // ④ 지방 경계 점선 · 왕국 바깥 먹선
+      begin(); bx.lineJoin = 'round'; bx.lineCap = 'round';
+      if (this.provPath) { bx.setLineDash([3 * k, 3.6 * k]); bx.lineWidth = 0.95 * k; bx.strokeStyle = 'rgba(70, 52, 32, .32)'; bx.stroke(this.provPath); bx.setLineDash([]); }
+      bx.lineWidth = 1.5 * k; bx.strokeStyle = 'rgba(38, 26, 16, .78)'; for (const r of realms) bx.stroke(r.p);
+      put('source-over');
     } else {
       if (!this.img) this.img = cx.createImageData(g.CW, g.CH);
       renderMap(this.img.data, g, F);
@@ -80,31 +109,15 @@ export class MapStage {
     this.#decorate(cx, map);
     this.lastMs = performance.now() - t0;
   }
-  // 옛 손채색 지도처럼(2026-12-02 사용자 "이 지도 진짜 이게 최선이야?"): 안쪽은 옅은 물감 · 경계 안쪽을 따라 진한 물감 띠 · DJ 색 잉크 선 · 가는 먹선.
-  //  이웃 DJ 끼리는 각자 자기 안쪽에 선을 그어 두 색 선이 나란히 선다. 해안은 bordersOf 가 바다 쪽으로 넓혀 두어 띠·선이 land.png 에 잘려 안 보인다.
-  #ink(cx, F, sc) {
-    const B = bordersOf(F), paths = [];
-    cx.save(); cx.lineJoin = 'round'; cx.lineCap = 'round';
-    for (const [key, rings] of B) {
-      const c = F.rgb.get(key) || [128, 128, 128], p = new Path2D();
-      for (const r of rings) { p.moveTo(r[0] * sc, r[1] * sc); for (let i = 2; i < r.length; i += 2) p.lineTo(r[i] * sc, r[i + 1] * sc); p.closePath(); }
-      paths.push(p);
-      cx.fillStyle = cssColor(c, 0.24); cx.fill(p, 'evenodd');
-      cx.save(); cx.clip(p, 'evenodd');
-      for (const [wd, a] of [[2.6, 0.12], [1.6, 0.16], [0.9, 0.22]]) { cx.lineWidth = wd * sc; cx.strokeStyle = cssColor(c, a); cx.stroke(p); }
-      cx.lineWidth = 0.36 * sc; cx.strokeStyle = cssColor(c.map((v) => Math.round(v * 0.55)), 0.95); cx.stroke(p);
-      cx.restore();
-    }
-    cx.lineWidth = Math.max(1, 0.09 * sc); cx.strokeStyle = 'rgba(42, 34, 25, .6)';
-    for (const p of paths) cx.stroke(p);
-    cx.restore();
-  }
   // 지도 놓기: animate 면 경계가 번지듯
   async setMap(map, { animate = true } = {}) {
     const first = !this.map;
     this.#ensureGeo(map);
-    const F = fieldsOf(map), Fo = this.F;
-    this.map = map; this.F = F;
+    // 그림 지도면 지방째로 본 지도(provinceView)를 그리고 이름·성·말풍선도 그것을 따른다 · 칸 자료(map)는 그대로
+    const view = this.P ? provinceView(map, this.P) : map;
+    const F = fieldsOf(view), Fo = this.F;
+    this.map = map; this.view = view; this.F = F;
+    map = view;
     const my = (this.busy = {});
     if (first || !animate || !Fo || reduceMotion()) { this.#draw(this.canvas, F, map); this.#labels(map); return; }
     this.#labels(map);
@@ -211,7 +224,12 @@ export class MapStage {
       const rgb = map.djs[l.k]?.rgb; if (rgb) el.style.setProperty('--ink', cssColor(rgb.map((v) => Math.round(v * 0.42)))); else el.style.removeProperty('--ink');
       el.style.left = `${(l.x * 100).toFixed(2)}%`; el.style.top = `${(l.y * 100).toFixed(2)}%`;
       // 휴대폰에서도 14px 이상(2026-12-02 — 떨어진 땅 이름 12px 보다 또렷하게, 어디가 본 땅인지 보이게)
-      el.style.fontSize = `max(15px, ${Math.min(3.4, 1.8 + Math.sqrt(l.cells) * 0.05).toFixed(2)}cqi)`;
+      // 지도 글씨(2026-12-02): 땅 덩어리 긴 쪽을 따라 기울이고, 그 길이의 약 60% 를 차지하게 글자 사이를 벌린다(옛 지도·전략 게임 지도처럼)
+      const n = Math.max(1, [...l.name].length), Wt = (Math.max(0, l.span) * 0.6 / map.w) * 100;
+      const f = Math.max(1.8, Math.min(3.6, Wt / (n + (n - 1) * 0.3))), ls = n > 1 ? Math.max(0.1, Math.min(0.42, (Wt / f - n) / (n - 1))) : 0.1;
+      el.dataset.f = f.toFixed(2); el.dataset.min = String(l.span < 14 ? 12 : 15); el.dataset.k = String(l.k); // 작은 땅(긴 쪽 14칸 아래)은 휴대폰에서 12px 까지
+      el.style.fontSize = `max(${el.dataset.min}px, ${el.dataset.f}cqi)`;
+      el.style.setProperty('--ls', `${ls.toFixed(2)}em`); el.style.setProperty('--rot', `${l.angle || 0}deg`);
       el.dataset.cells = String(l.cells);
     }
     for (const [k, el] of old) if (!keep.has(k)) el.remove();
@@ -219,26 +237,37 @@ export class MapStage {
     // 이름표가 새 자리로 옮겨 가는 동안(0.6초 — styles.css)엔 자리가 덜 정해져 있어 끝난 뒤 한 번 더
     clearTimeout(this.again); this.again = setTimeout(() => this.#declutter(), 700);
   }
-  // 이름표가 겹치면 비킨다: DJ 이름(넓은 땅 먼저)을 위·아래로 조금 옮긴다(12/1 부터 이름표에 % 줄이 없다 — is-tight 는 예전 모양용).
+  // 이름표가 겹치면 비킨다(2026-12-02): 자기 땅 안에서만 위·아래·옆으로 조금 · 안 되면 글씨를 줄인다.
   #declutter() {
-    const box = this.labelBox, W = box.clientWidth, H = box.clientHeight;
+    const box = this.labelBox, W = box.clientWidth, H = box.clientHeight, view = this.view;
     if (!W || !H) return;
     const hostR = box.getBoundingClientRect(), placed = [];
-    const hit = (r) => placed.some((p) => r.l < p.r && r.r > p.l && r.t < p.b && r.b > p.t);
-    const place = (el, moves) => {
+    // 이름끼리 6px 넘게 떨어지게(붙으면 "벼리도하" 처럼 한 낱말로 읽힌다 — 2026-12-02)
+    const G = 6, hit = (r) => placed.some((p) => r.l < p.r + G && r.r > p.l - G && r.t < p.b + G && r.b > p.t - G);
+    // 옮긴 이름 한가운데가 자기 땅(지방째로 본 지도) 위인가 — 비키다가 남의 땅으로 밀려나지 않게
+    const mine = (el, r) => { if (!view) return true; const x = Math.floor(((r.l + r.r) / 2 / W) * view.w), y = Math.floor(((r.t + r.b) / 2 / H) * view.h); return x >= 0 && y >= 0 && x < view.w && y < view.h && view.owner[y * view.w + x] === Number(el.dataset.k); };
+    const size = (el, z) => { el.style.fontSize = `max(${(Number(el.dataset.min) * z).toFixed(1)}px, ${(Number(el.dataset.f) * z).toFixed(2)}cqi)`; };
+    const place = (el, strict) => {
       el.style.translate = '';
-      const base = el.getBoundingClientRect();
+      const base = el.getBoundingClientRect(), bh = base.height;
       const rect = ([dx, dy]) => ({ l: base.left - hostR.left + dx, r: base.right - hostR.left + dx, t: base.top - hostR.top + dy, b: base.bottom - hostR.top + dy });
-      for (const m of moves(base)) { const r = rect(m); if (!hit(r) && r.t >= 0 && r.b <= H && r.l >= 0 && r.r <= W) { if (m[0] || m[1]) el.style.translate = `${Math.round(m[0])}px ${Math.round(m[1])}px`; placed.push(r); return true; } }
+      for (const m of [[0, 0], [0, bh * 0.8], [0, -bh * 0.8], [bh * 1.2, 0], [-bh * 1.2, 0], [0, bh * 1.5], [0, -bh * 1.5]]) {
+        const r = rect(m);
+        if (hit(r) || r.t < 0 || r.b > H || r.l < 0 || r.r > W || (strict && (m[0] || m[1]) && !mine(el, r))) continue;
+        if (m[0] || m[1]) el.style.translate = `${Math.round(m[0])}px ${Math.round(m[1])}px`;
+        placed.push(r); return true;
+      }
       return false;
     };
+    // 넓은 땅 먼저: 제자리 → 자기 땅 안에서 조금 비키기 → 글씨를 줄여서 다시 → 그래도 안 되면 가장 작은 글씨로 제자리
     const djs = [...box.querySelectorAll('.s2-label')].sort((a, b) => Number(b.dataset.cells) - Number(a.dataset.cells));
     for (const el of djs) {
       el.classList.remove('is-tight');
-      const moves = (b) => [[0, 0], [0, b.height * 0.8], [0, -b.height * 0.8], [0, b.height * 1.5], [0, -b.height * 1.5]];
-      if (place(el, moves)) continue;
-      el.classList.add('is-tight');
-      if (!place(el, moves)) { el.style.translate = ''; const b = el.getBoundingClientRect(); placed.push({ l: b.left - hostR.left, r: b.right - hostR.left, t: b.top - hostR.top, b: b.bottom - hostR.top }); }
+      let ok = false;
+      for (const z of [1, 0.82, 0.68]) { size(el, z); if ((ok = place(el, true))) break; }
+      if (ok) continue;
+      el.classList.add('is-tight'); el.style.translate = '';
+      const b = el.getBoundingClientRect(); placed.push({ l: b.left - hostR.left, r: b.right - hostR.left, t: b.top - hostR.top, b: b.bottom - hostR.top });
     }
   }
   // 누른 자리의 주인(2026-12-02 — 식민지 이름표 대신): 화면 좌표 → 지도 칸 → 말풍선 "○○ 땅"(식민지면 "식민지 · 원래 △△ 땅", 숲이면 "숲") 4초.
@@ -250,9 +279,8 @@ export class MapStage {
     const i = fx >= 0 && fy >= 0 && fx < 1 && fy < 1 ? Math.floor(fy * map.h) * map.w + Math.floor(fx * map.w) : -1, o = i >= 0 ? map.owner[i] : -2;
     clearTimeout(this.whoTimer);
     if (o < 0 && o !== WILD) { el.hidden = true; return false; }
-    // 그림 지도면 화면에 칠해진 주인으로(가지처럼 흩어진 땅은 한 덩어리로 칠한다 — shownAt) · 식민지 글은 칸 주인과 같을 때만
-    const seen = this.geo?.art && this.F?.reach ? shownAt(this.F, fx * map.w, fy * map.h) : undefined;
-    const k = seen === undefined ? o : seen === null ? WILD : map.djs.findIndex((d) => d.key === seen);
+    // 그림 지도면 화면에 칠해진(지방째) 주인으로 · 식민지 글은 칸 주인과 같을 때만
+    const k = this.view && this.view !== map ? this.view.owner[i] : o;
     const dj = k >= 0 ? map.djs[k] : null, from = dj && k === o && map.col[i] >= 0 ? map.djs[map.col[i]] : null;
     el.querySelector('b').textContent = dj ? `${dj.name} 땅` : '숲';
     el.querySelector('small').textContent = from ? `식민지 · 원래 ${from.name} 땅` : dj ? '' : '아무도 없는 땅';

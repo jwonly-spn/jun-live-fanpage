@@ -144,7 +144,6 @@ test('식민지(2026-12-02 사용자 "식민지 표시 때문에 너무 거슬�
   const B = mc.bordersOf(F);
   assert.ok(inside(B.get('1'), 25.5, 4.5), '식민지 한가운데는 먼치 땅으로 칠한다');
   assert.ok(!inside(B.get('2'), 25.5, 4.5), '나비 고리는 식민지를 비워 둔다');
-  assert.equal(mc.shownAt(F, 25.5, 4.5), '1', '누르면 보이는 주인도 먼치');
 });
 
 test('그리기: 컴퓨터 그림(renderMap)은 모든 칸을 칠하고, 그림 지도 잉크 경계(bordersOf)는 DJ 땅만 두른다(숲 한가운데·바다는 밖)', () => {
@@ -157,12 +156,10 @@ test('그리기: 컴퓨터 그림(renderMap)은 모든 칸을 칠하고, 그림 
   const B = mc.bordersOf(F), all = [...B.values()].flat();
   const cap = m.djs[0].cap, cx = (cap % m.w) + 0.5, cy = Math.floor(cap / m.w) + 0.5;
   assert.ok(inside(B.get(m.djs[0].key), cx, cy), '기지 칸은 그 DJ 고리 안');
-  assert.equal(mc.shownAt(F, cx, cy), m.djs[0].key);
   assert.ok(!inside(all, 0.5, 0.5), '구석 바다는 고리 밖');
   // 숲 한가운데(주변 3칸 안에 DJ 땅이 없는 숲)
   const deep = [...Array(m.N).keys()].find((i) => { if (m.owner[i] !== mc.WILD) return false; const x = i % m.w, y = Math.floor(i / m.w); for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) { const k = (y + dy) * m.w + x + dx; if (m.owner[k] >= 0) return false; } return true; });
   assert.ok(!inside(all, (deep % m.w) + 0.5, Math.floor(deep / m.w) + 0.5), '숲 한가운데는 고리 밖(그림 그대로)');
-  assert.equal(mc.shownAt(F, (deep % m.w) + 0.5, Math.floor(deep / m.w) + 0.5), null);
   // 번지듯: 섞은 몫은 두 몫 사이(경계용 몫도 같이)
   const F2 = mc.fieldsOf(mc.parseMap(simulate({ djs: 3, day: 9, land: land.land }))), mid = mc.mixFields(F, F2, 0.5);
   const key = [...F2.own.keys()][0], i = cap;
@@ -173,7 +170,7 @@ test('그리기: 컴퓨터 그림(renderMap)은 모든 칸을 칠하고, 그림 
   mc.setDefaultLand(null);
 });
 
-test('잉크 경계(2026-12-02 사용자 "이 지도 진짜 이게 최선이야?"): 이웃 DJ 경계는 꼭 맞고 · 해안 쪽은 바다로 넓혀 두르고 · 한 칸짜리 부스러기는 그리지 않는다 · 가지처럼 흩어진 땅은 한 덩어리', () => {
+test('잉크 경계(2026-12-02 사용자 "이 지도 진짜 이게 최선이야?"): 이웃 DJ 경계는 꼭 맞고 · 해안 쪽은 바다로 넓혀 두르고 · 한 칸짜리 부스러기는 그리지 않는다', () => {
   const w = 24, h = 12, N = w * h, owner = Array(N).fill(-1);
   const box = (x0, y0, x1, y1, v) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) owner[y * w + x] = v; };
   box(0, 0, w, 1, -2); box(0, h - 1, w, h, -2); // 위·아래 바다
@@ -189,11 +186,32 @@ test('잉크 경계(2026-12-02 사용자 "이 지도 진짜 이게 최선이야?
   assert.ok(!inside(a, 21.5, 5.5), '한 칸짜리 부스러기는 고리가 없다');
   assert.equal(a.length, 1, '먼치 고리는 하나');
   assert.ok(Math.abs(mc.ringArea(mc.contours(Float32Array.from({ length: 9 * 9 }, (_, i) => ((i % 9) >= 3 && (i % 9) < 6 && i >= 27 && i < 54 ? 1 : -1)), 9, 9)[0])) > 4, '3×3 덩어리는 고리 하나');
-  // 가지: 숲과 줄무늬로 섞인 땅(한 줄 건너 한 줄)은 한 덩어리로 칠한다(숲 무게 WILD_WEIGHT)
-  const o2 = Array(N).fill(-1); for (let y = 2; y < 10; y += 2) for (let x = 4; x < 16; x++) o2[y * w + x] = 1;
-  const m2 = mc.parseMap({ grid: { w, h }, owner: mc.encodeRle(o2), djs: [{ id: 1, name: '먼치', color: '#e34948' }] }), F2 = mc.fieldsOf(m2);
-  assert.ok(inside(mc.bordersOf(F2).get('1'), 10.5, 5.5), '줄 사이 숲 칸도 먼치 세력권으로 칠한다');
-  assert.equal(mc.shownAt(F2, 10.5, 5.5), '1');
+});
+
+test('지방(2026-12-02 — 전략 게임 지도처럼 지방째 칠한다): 모든 땅 칸이 지방 하나에 들고 · 늘 같은 나눔 · 지방 땅 40% 이상 가진 DJ 가 주인 · 이름은 길쭉한 땅을 따라 기울인다', () => {
+  const P = mc.provincesOf(land.land, land.w, land.h), P2 = mc.provincesOf(land.land, land.w, land.h);
+  assert.deepEqual([...P.id], [...P2.id], '늘 같은 나눔');
+  for (let i = 0; i < land.land.length; i++) assert.equal(P.id[i] >= 0, Boolean(land.land[i]), `칸 ${i}`);
+  assert.ok(P.n > 80 && P.n < 400, `지방 ${P.n}개`);
+  // 한 지방을 골라 칸 절반(40% 넘게)을 먼치, 나머지는 숲 → 그 지방 전체가 먼치 · 다른 지방은 20%만 → 숲
+  const w = land.w, h = land.h, N = w * h, owner = Array.from(land.land, (v) => (v ? -1 : -2));
+  const cellsOf = (p) => [...Array(N).keys()].filter((i) => P.id[i] === p);
+  const a = cellsOf(0), b = cellsOf(1);
+  a.slice(0, Math.ceil(a.length * 0.5)).forEach((i) => { owner[i] = 1; });
+  b.slice(0, Math.floor(b.length * 0.2)).forEach((i) => { owner[i] = 1; });
+  const m = mc.parseMap({ grid: { w, h }, owner: mc.encodeRle(owner), djs: [{ id: 1, name: '먼치', color: '#e34948' }] }), v = mc.provinceView(m, P);
+  assert.ok(a.every((i) => v.owner[i] === 0), '절반 가진 지방은 통째로 먼치');
+  assert.ok(b.every((i) => v.owner[i] === mc.WILD), '20% 만 가진 지방은 숲');
+  assert.equal(v.djs[0].cells, a.length, '보이는 칸 수');
+  assert.equal(m.owner[b[0]], 0, '칸 자료는 그대로');
+  assert.equal(mc.provinceRings(P, w, h).length > P.n * 0.8, true, '지방 경계 고리');
+  // 이름 기울기: 가로로 길쭉하게 기운 땅은 기울이고(20도까지), 둥근 땅은 가로
+  const o2 = Array(40 * 30).fill(-1); for (let x = 2; x < 38; x++) for (let t = -2; t <= 2; t++) { const y = Math.round(4 + x * 0.6) + t; if (y >= 0 && y < 30) o2[y * 40 + x] = 1; }
+  const m2 = mc.parseMap({ grid: { w: 40, h: 30 }, owner: mc.encodeRle(o2), djs: [{ id: 1, name: '먼치', color: '#e34948' }] });
+  const l2 = mc.labelsOf(m2)[0];
+  assert.equal(l2.angle, 20, '긴 쪽 방향(약 31도)을 20도까지'); assert.ok(l2.span > 30, `길이 ${l2.span}`);
+  const o3 = Array(40 * 30).fill(-1); for (let y = 8; y < 22; y++) for (let x = 13; x < 27; x++) o3[y * 40 + x] = 1;
+  assert.equal(mc.labelsOf(mc.parseMap({ grid: { w: 40, h: 30 }, owner: mc.encodeRle(o3), djs: [{ id: 1, name: '먼치', color: '#e34948' }] }))[0].angle, 0, '네모난 땅은 가로');
 });
 
 test('남은 날(한국 날짜): 시작 전 · 시즌 중 · 마지막 날 · 끝', () => {

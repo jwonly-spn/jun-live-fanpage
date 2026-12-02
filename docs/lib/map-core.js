@@ -365,7 +365,7 @@ export function mixFields(a, b, t) {
 // ---- 잉크 경계(2026-12-02 사용자 "이 지도 진짜 이게 최선이야?") ----
 // 옛 손채색 지도처럼: 칸 격자에서 등고선(마칭 스퀘어)으로 매끈한 경계 고리를 뽑아 캔버스 길(Path2D)로 그린다(lib/map-draw.js).
 //  예전 픽셀 물감 층(renderOverlay — 120×75 를 960×600 으로 그려 1600×1000 으로 늘림)은 경계가 흐린 얼룩처럼 보였다.
-export const REACH = 3, WILD_WEIGHT = 0.6;
+export const REACH = 3;
 // 바다 칸 → 가장 가까운 땅 칸의 주인(REACH 칸까지, 넘으면 바다 그대로)
 export function reachOf(map, R = REACH) {
   const { w, h, N, owner } = map, nb4 = neighbors(w, h), ext = Int16Array.from(owner), d = new Int16Array(N).fill(-1), q = [];
@@ -425,12 +425,10 @@ export function smoothRing(ring, times = 2) {
 export function ringArea(r) { let a = 0; for (let i = 0, n = r.length; i < n; i += 2) { const j = (i + 2) % n; a += r[i] * r[j + 1] - r[j] * r[i + 1]; } return a / 2; }
 // DJ 마다 경계 고리: 그 DJ 몫이 다른 모든 몫(다른 DJ·숲·먼 바다) 가운데 가장 큰 곳 = 이웃끼리 경계가 꼭 맞는다(틈·겹침 없음)
 //  → Map(DJ 열쇠 → 고리 배열, 칸 단위 좌표)
-export function bordersOf(F) {
+export function bordersOf(F, ww = 1) {
   const R = F.reach, N = F.N, w = F.w, h = F.h, out = new Map();
   if (!R || !w || !h) return out;
-  // 숲 몫은 WILD_WEIGHT 만큼만 센다: 서버 땅은 가지처럼 가늘게 뻗어 숲 칸과 섞이기도 해서(2026-12-02 벼리 — 50칸 중 대부분이 한 줄짜리 가지)
-  //  그대로 재면 그 DJ 땅이 숲으로 보인다. 흩어진 가지는 한 덩어리 세력권으로 칠하고, 곧은 숲 경계는 반 칸쯤만 바깥으로 나간다.
-  const wild = R.wild ? R.wild.map((v) => v * WILD_WEIGHT) : null;
+  const wild = R.wild && ww !== 1 ? R.wild.map((v) => v * ww) : R.wild;
   const keys = [...R.own.keys()], fs = [wild, R.none, ...keys.map((k) => R.own.get(k))];
   const v1 = new Float32Array(N).fill(-1), k1 = new Int16Array(N).fill(-1), v2 = new Float32Array(N).fill(-1);
   fs.forEach((f, j) => { if (!f) return; for (let i = 0; i < N; i++) { const v = f[i]; if (v > v1[i]) { v2[i] = v1[i]; v1[i] = v; k1[i] = j; } else if (v > v2[i]) v2[i] = v; } });
@@ -444,16 +442,74 @@ export function bordersOf(F) {
   return out;
 }
 
-// 화면에 칠해진 주인(잉크 경계와 같은 셈 — 숲은 WILD_WEIGHT): 칸 단위 좌표(x, y) → DJ 열쇠 | null(숲·먼 바다)
-//  가지처럼 흩어진 땅을 한 덩어리로 칠하므로, 누른 자리 말풍선(map-draw.js showWho)도 칸 자료 대신 이것을 따른다.
-export function shownAt(F, x, y) {
-  const R = F?.reach, w = F?.w, h = F?.h;
-  if (!R || !w || !h) return null;
-  const gx = Math.min(w - 1, Math.max(0, x - 0.5)), gy = Math.min(h - 1, Math.max(0, y - 0.5)), x0 = Math.floor(gx), y0 = Math.floor(gy), x1 = Math.min(w - 1, x0 + 1), y1 = Math.min(h - 1, y0 + 1), fx = gx - x0, fy = gy - y0;
-  const at = (f) => (f ? f[y0 * w + x0] * (1 - fx) * (1 - fy) + f[y0 * w + x1] * fx * (1 - fy) + f[y1 * w + x0] * (1 - fx) * fy + f[y1 * w + x1] * fx * fy : 0);
-  let best = null, bv = Math.max(at(R.wild) * WILD_WEIGHT, at(R.none));
-  for (const [key, f] of R.own) { const v = at(f); if (v > bv) { bv = v; best = key; } }
-  return best;
+// ---- 지방(2026-12-02 — 전략 게임 지도처럼 대륙을 고정된 지방으로 나눠 지방째 칠한다) ----
+//  칸 자료(서버)는 그대로, 화면만 지방 단위: 지방 땅의 40% 이상을 가진 DJ(여럿이면 많은 쪽)가 그 지방 주인, 아니면 숲 · 성 있는 지방은 늘 그 DJ.
+//  아메바처럼 흐물거리던 땅 모양이 지방 경계(산·강을 닮은 굽은 선)를 따라 또렷해진다. 땅 % 는 서버 값 그대로(전황 띠·순위).
+export const PROV_R = 5.2, PROV_TAKE = 0.4;
+class Heap { constructor() { this.a = []; } push(v, k) { const a = this.a; a.push([v, k]); let i = a.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (a[p][0] <= a[i][0]) break; [a[p], a[i]] = [a[i], a[p]]; i = p; } }
+  pop() { const a = this.a, top = a[0], last = a.pop(); if (a.length) { a[0] = last; let i = 0; for (;;) { const l = i * 2 + 1, r = l + 1; let m = i; if (l < a.length && a[l][0] < a[m][0]) m = l; if (r < a.length && a[r][0] < a[m][0]) m = r; if (m === i) break; [a[m], a[i]] = [a[i], a[m]]; i = m; } } return top; } get size() { return this.a.length; } }
+// 땅 칸 → 지방 번호(바다 -1): 고르게 흩은 씨앗(서로 PROV_R 칸 넘게 떨어짐 · 늘 같은 자리)에서 굽은 거리로 넓힌다(경계가 곧은 칸 선이 아니게)
+export function provincesOf(land, w, h, r = PROV_R) {
+  const N = w * h, nb4 = neighbors(w, h), cand = [];
+  for (let i = 0; i < N; i++) if (land[i]) cand.push(i);
+  cand.sort((a, b) => hash(a % w, (a / w) | 0, 404) - hash(b % w, (b / w) | 0, 404));
+  const seeds = [], r2 = r * r;
+  for (const i of cand) { const x = i % w, y = (i / w) | 0; if (!seeds.some((s) => { const dx = s % w - x, dy = ((s / w) | 0) - y; return dx * dx + dy * dy < r2; })) seeds.push(i); }
+  const id = new Int16Array(N).fill(-1), dist = new Float64Array(N).fill(Infinity), q = new Heap();
+  seeds.forEach((s, k) => { dist[s] = 0; id[s] = k; q.push(0, s); });
+  while (q.size) {
+    const [d, c] = q.pop(); if (d > dist[c]) continue;
+    nb4(c, (n) => { if (!land[n]) return; const x = n % w, y = (n / w) | 0, nd = d + 0.55 + fbm(x * 0.35, y * 0.35, 515, 2) * 0.9; if (nd < dist[n]) { dist[n] = nd; id[n] = id[c]; q.push(nd, n); } });
+  }
+  // 씨앗에 닿지 못한 땅(물 건너 작은 섬): 덩어리마다 지방 하나
+  let n = seeds.length;
+  for (const s0 of cand) {
+    if (id[s0] >= 0) continue;
+    const st = [s0]; id[s0] = n; seeds.push(s0);
+    while (st.length) { const c = st.pop(); nb4(c, (m) => { if (land[m] && id[m] < 0) { id[m] = n; st.push(m); } }); }
+    n++;
+  }
+  // 8칸 아래 자투리는 맞닿은 가장 긴 이웃 지방에 붙인다(섬 하나짜리는 그대로) → 번호를 다시 0부터
+  const size = new Int32Array(n); for (let i = 0; i < N; i++) if (id[i] >= 0) size[id[i]]++;
+  for (let p = 0; p < n; p++) {
+    if (size[p] >= 8 || !size[p]) continue;
+    const touch = new Map();
+    for (let i = 0; i < N; i++) if (id[i] === p) nb4(i, (m) => { const o = id[m]; if (o >= 0 && o !== p) touch.set(o, (touch.get(o) || 0) + 1); });
+    if (!touch.size) continue;
+    const to = [...touch].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0][0];
+    for (let i = 0; i < N; i++) if (id[i] === p) id[i] = to;
+    size[to] += size[p]; size[p] = 0;
+  }
+  const re = new Int32Array(n).fill(-1), kept = []; let m = 0;
+  for (let p = 0; p < n; p++) if (size[p]) { re[p] = m++; kept.push(seeds[p]); }
+  for (let i = 0; i < N; i++) if (id[i] >= 0) id[i] = re[id[i]];
+  return { id, n: m, seeds: kept };
+}
+// 지방 경계 고리(한 번만 — 모든 지방 경계를 한 길로): 지방 번호를 "주인"처럼 보고 잉크 경계와 같은 셈
+export function provinceRings(P, w, h) {
+  const N = w * h, owner = Int16Array.from(P.id, (v) => (v < 0 ? SEA : v)), ext = reachOf({ w, h, N, owner });
+  const ind = (test) => { const a = new Float32Array(N); for (let i = 0; i < N; i++) if (test(i)) a[i] = 1; return blur2(a, w, h); };
+  const own = new Map(); for (let p = 0; p < P.n; p++) own.set(String(p), ind((i) => ext[i] === p));
+  return [...bordersOf({ N, w, h, reach: { own, wild: null, none: ind((i) => ext[i] === SEA) } }, 1).values()].flat();
+}
+// 지방째로 본 지도(그리기·이름·성·누른 자리 말풍선이 쓴다): owner 만 지방 주인으로 바꾸고 식민지 표시는 없앤다
+export function provinceView(map, P) {
+  const { N, owner } = map, L = map.djs.length, cnt = new Map(), size = new Int32Array(P.n), out = new Int16Array(N), cells = new Array(L).fill(0);
+  for (let i = 0; i < N; i++) { const p = P.id[i]; if (p < 0 || owner[i] === SEA) continue; size[p]++; if (owner[i] >= 0) { const k = p * L + owner[i]; cnt.set(k, (cnt.get(k) || 0) + 1); } }
+  const win = new Int16Array(P.n).fill(WILD);
+  for (let p = 0; p < P.n; p++) { let best = WILD, bv = PROV_TAKE * size[p] - 1e-9; for (let k = 0; k < L; k++) { const v = cnt.get(p * L + k) || 0; if (v >= bv && v > 0 && (best === WILD || v > bv)) { best = k; bv = v; } } win[p] = best; }
+  // 땅이 있는 DJ 는 지도에서 사라지지 않게(2026-12-02 벼리 — 50칸이 흩어져 40% 넘는 지방이 없었다):
+  //  ① 성(기지)이 있는 지방은 그 DJ 땅 ② 그래도 지방이 없으면 그 DJ 칸이 가장 많은 지방(다른 DJ 성 지방은 빼고)
+  const capP = new Set();
+  map.djs.forEach((d, k) => { const c = d.cap; if (c !== null && c !== undefined && owner[c] === k && P.id[c] >= 0) { win[P.id[c]] = k; capP.add(P.id[c]); } });
+  map.djs.forEach((d, k) => {
+    if (!d.cells || win.includes(k)) return;
+    let bp = -1, bv = 0; for (let p = 0; p < P.n; p++) { const v = cnt.get(p * L + k) || 0; if (v > bv && !capP.has(p)) { bv = v; bp = p; } }
+    if (bp >= 0) win[bp] = k;
+  });
+  for (let i = 0; i < N; i++) { if (owner[i] === SEA) { out[i] = SEA; continue; } const p = P.id[i]; out[i] = p < 0 ? owner[i] : win[p]; if (out[i] >= 0) cells[out[i]]++; }
+  const djs = map.djs.map((d, k) => ({ ...d, cells: cells[k] }));
+  return { ...map, owner: out, col: new Int16Array(N).fill(-1), djs, provinces: P };
 }
 // ---- 그리기(픽셀) ----
 // geo = {w, h, S, CW, CH, tex, Lb, Mb} · F = fieldsOf/mixFields 결과 · data = ImageData.data(CW×CH×4)
@@ -525,27 +581,53 @@ export function capOf(map, k) {
   if (!d.cells) return null;
   return pole(map.w, map.h, (i) => map.owner[i] === k && map.col[i] < 0, pole(map.w, map.h, (i) => map.owner[i] === k, null));
 }
+// 칸 at 이 든 그 DJ 땅 덩어리(네 이웃으로 이어진 것)의 긴 쪽 방향(도, 화면 기준 · 시계 방향 +)과 그 방향 길이(칸)
+export function axisOf(map, k, at) {
+  const { w, h, owner } = map, nb4 = neighbors(w, h);
+  if (at === null || at === undefined || owner[at] !== k) return { angle: 0, span: 0 };
+  const seen = new Uint8Array(w * h), q = [at], xs = [], ys = []; seen[at] = 1;
+  while (q.length) { const c = q.pop(); xs.push(c % w); ys.push((c / w) | 0); nb4(c, (n) => { if (!seen[n] && owner[n] === k) { seen[n] = 1; q.push(n); } }); }
+  const n = xs.length, mx = xs.reduce((a, b) => a + b, 0) / n, my = ys.reduce((a, b) => a + b, 0) / n;
+  let sxx = 0, syy = 0, sxy = 0; for (let i = 0; i < n; i++) { const dx = xs[i] - mx, dy = ys[i] - my; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; }
+  let t = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+  if (t > Math.PI / 2) t -= Math.PI; if (t < -Math.PI / 2) t += Math.PI;
+  const ux = Math.cos(t), uy = Math.sin(t); let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < n; i++) { const v = (xs[i] - mx) * ux + (ys[i] - my) * uy; if (v < lo) lo = v; if (v > hi) hi = v; }
+  // 길쭉한 땅만 기울인다(긴 쪽 ÷ 짧은 쪽 퍼짐이 2배 넘을 때) · 20도까지 · 6도 아래는 가로
+  const tr = sxx + syy, det = sxx * syy - sxy * sxy, l1 = tr / 2 + Math.sqrt(Math.max(0, (tr * tr) / 4 - det)), l2 = tr - l1;
+  let angle = (t * 180) / Math.PI; angle = Math.max(-20, Math.min(20, angle)); if (Math.abs(angle) < 6 || l1 < 2 * Math.max(l2, 1e-6)) angle = 0;
+  return { angle: Math.round(angle), span: n > 1 ? hi - lo + 1 : 1 };
+}
 // DJ 이름표: 땅이 있는 DJ 만 — {k, key, name, x, y(0~1 비율), cells, pct, colPct, ruledPct, dayDelta, cap}
 export function labelsOf(map) {
   const { w, h } = map, out = [];
   map.djs.forEach((d, k) => {
     if (!d.cells) return;
     const cap = capOf(map, k);
-    const bi = pole(w, h, (i) => map.owner[i] === k && map.col[i] < 0, cap ?? pole(w, h, (i) => map.owner[i] === k, 0));
+    // 이름 자리: 땅 한가운데이되 성에서 4.5칸 안은 빼고 고른다(이름이 커져 성을 가리지 않게 — 2026-12-02) · 그런 칸이 없으면 예전처럼
+    //  성이 있으면 성이 있는 본 땅 덩어리 안에서만(떨어진 식민지 조각에 이름이 붙지 않게 — 2026-12-02 체험 지도 꽈배기)
+    let body = null;
+    if (cap !== null) { body = new Uint8Array(w * h); const nb4 = neighbors(w, h), q = [cap]; body[cap] = 1; while (q.length) { const c = q.pop(); nb4(c, (n) => { if (!body[n] && map.owner[n] === k) { body[n] = 1; q.push(n); } }); } }
+    const own = (i) => map.owner[i] === k && map.col[i] < 0 && (!body || body[i] === 1);
+    const far = cap === null ? null : (i) => { const dx = (i % w) - (cap % w), dy = ((i / w) | 0) - ((cap / w) | 0); return dx * dx + dy * dy > 20; };
+    let bi = far ? pole(w, h, (i) => own(i) && far(i), -1) : -1;
+    if (bi < 0 || !own(bi)) bi = pole(w, h, own, cap ?? pole(w, h, (i) => map.owner[i] === k, 0));
     let lx = (bi % w) + 0.5, ly = Math.floor(bi / w) + 0.5;
     if (cap !== null) {
       const kx = (cap % w) + 0.5, ky = Math.floor(cap / w) + 0.5;
       // 이름이 성을 가리면 성 위나 아래로 — 그 자리가 다른 DJ 땅이면 그 DJ 이름처럼 보여서(2026-12-02 벼리 이름이 다미 땅 위에)
-      //  위(예전 자리) → 아래 → 왼쪽 → 오른쪽 차례로, 다른 DJ 땅에 걸리지 않는 첫 자리 · 모두 걸리면 가장 덜 걸리는 자리
+      //  바로 아래 → 위 → 아래 → 왼쪽 → 오른쪽 차례로, 다른 DJ 땅에 걸리지 않는 첫 자리 · 모두 걸리면 가장 덜 걸리는 자리
       if (Math.abs(lx - kx) < 5 && Math.abs(ly - ky) < 4) {
         const at = (x, y) => { const cx = Math.floor(x), cy = Math.floor(y); return cx >= 0 && cy >= 0 && cx < w && cy < h ? map.owner[cy * w + cx] : SEA; };
         // 걸림 점수: 다른 DJ 땅 2 · 숲·바다 1 · 자기 땅 0(2026-12-02 벼리 이름이 성 아래 빈 숲 위에 떠 그 숲이 벼리 땅처럼 보임)
         const other = ([x, y]) => [-2, 0, 2].reduce((s, dx) => { const o = at(x + dx, y); return s + (o === k ? 0 : o >= 0 ? 2 : 1); }, 0);
-        const spots = [[kx, ky - 5.6], [kx, ky + 4.6], [kx - 8, ky], [kx + 8, ky]];
+        const spots = [[kx, ky + 3.4], [kx, ky - 5.6], [kx, ky + 4.6], [kx - 8, ky], [kx + 8, ky]]; // 작은 땅은 성 바로 아래가 제 땅인 때가 많다
         [lx, ly] = spots.reduce((a, b) => (other(b) < other(a) ? b : a));
       }
     }
-    out.push({ k, key: d.key, name: d.name, x: lx / w, y: Math.max(0.04, ly / h), cells: d.cells, pct: d.pct, colPct: d.colPct, ruledPct: d.ruledPct, dayDelta: d.dayDelta, cap });
+    // 이름 방향·길이(2026-12-02): 이름 자리가 있는 땅 덩어리의 긴 쪽 방향(±28도까지 기울임, 6도 아래는 가로) · 그 방향 길이(칸)
+    const { angle, span } = axisOf(map, k, bi);
+    out.push({ k, key: d.key, name: d.name, x: lx / w, y: Math.max(0.04, ly / h), cells: d.cells, pct: d.pct, colPct: d.colPct, ruledPct: d.ruledPct, dayDelta: d.dayDelta, cap, angle, span });
   });
   return out;
 }
