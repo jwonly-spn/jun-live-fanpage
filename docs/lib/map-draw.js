@@ -242,6 +242,11 @@ export class MapStage {
     const box = this.labelBox, W = box.clientWidth, H = box.clientHeight, view = this.view;
     if (!W || !H) return;
     const hostR = box.getBoundingClientRect(), placed = [];
+    // 성(그림)도 피한다 — 이름이 커서 성을 가리지 않게(크기는 #castle 과 같은 셈: u = 1.55 × 칸/8)
+    if (view && this.geo) {
+      const cw = W / view.w, u = 1.55 * (cw / 8);
+      view.djs.forEach((d, k) => { const c = capOf(view, k); if (c === null) return; const x = ((c % view.w) + 0.5) * cw, y = (((c / view.w) | 0) + 0.5) * (H / view.h); placed.push({ l: x - 9.5 * u, r: x + 9.5 * u, t: y - 23 * u, b: y + 7 * u }); });
+    }
     // 이름끼리 6px 넘게 떨어지게(붙으면 "벼리도하" 처럼 한 낱말로 읽힌다 — 2026-12-02)
     const G = 6, hit = (r) => placed.some((p) => r.l < p.r + G && r.r > p.l - G && r.t < p.b + G && r.b > p.t - G);
     // 옮긴 이름 한가운데가 자기 땅(지방째로 본 지도) 위인가 — 비키다가 남의 땅으로 밀려나지 않게
