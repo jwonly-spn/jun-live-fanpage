@@ -75,6 +75,7 @@ test('index.html = 404.html(SPA) · 보안 규칙 · 사이트 이름 "스푼 DJ
   assert.match(index, /img-src 'self' data:;/, '그림은 이 사이트 것만(몬스터·지도 그림 docs/)');
   assert.match(index, /href="https:\/\/cdn\.jsdelivr\.net\/npm\/pretendard@1\.3\.9\/dist\/web\/variable\/pretendardvariable-dynamic-subset\.css" integrity="sha384-[A-Za-z0-9+/=]{64}" crossorigin="anonymous"/, '글꼴 Pretendard(고정 판 + SRI)');
   assert.match(index, /style-src 'self' https:\/\/cdn\.jsdelivr\.net; font-src https:\/\/cdn\.jsdelivr\.net;/);
+  assert.match(index, /href="https:\/\/cdn\.jsdelivr\.net\/npm\/@fontsource\/hahmlet@5\.3\.0\/800\.css" integrity="sha384-[A-Za-z0-9+\/=]{64}" crossorigin="anonymous"/, '지도 이름 글꼴 함렛(고정 판 + SRI — 2026-12-02)');
   const { plan } = (await import('node:module')).createRequire(import.meta.url)('../tools/stamp.cjs');
   assert.ok(index.includes(plan().cspHash), '찍은 import map 해시가 지금 파일과 같다(node tools/stamp.cjs)');
   assert.doesNotMatch(index, /\sstyle=|\sonclick=/);

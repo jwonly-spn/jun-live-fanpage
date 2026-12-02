@@ -346,7 +346,11 @@ export function fieldsOf(map) {
     rgb.set(d.key, d.rgb);
     const f = ind((i) => owner[i] === k); if (f) own.set(d.key, f);
   });
-  return { N, wild: ind((i) => owner[i] === WILD) || new Float32Array(N), own, rgb };
+  // 잉크 경계용(bordersOf): 바다 칸을 가까운 땅 주인으로 REACH 칸까지 넓힌 몫 — 해안에는 띠·선이 생기지 않게(해안선은 화면에서 land.png 로 자른다)
+  const ext = reachOf(map), rOwn = new Map();
+  djs.forEach((d, k) => { const f = ind((i) => ext[i] === k); if (f) rOwn.set(d.key, f); });
+  const reach = { own: rOwn, wild: ind((i) => ext[i] === WILD), none: ind((i) => ext[i] === SEA) };
+  return { N, w, h, wild: ind((i) => owner[i] === WILD) || new Float32Array(N), own, rgb, reach };
 }
 // 두 흐린 몫 사이(t=0 옛 지도, 1 새 지도) — 경계가 번지듯 움직인다
 export function mixFields(a, b, t) {
@@ -354,9 +358,103 @@ export function mixFields(a, b, t) {
   if (t <= 0) return a;
   const N = b.N, lerp = (x, y) => { const o = new Float32Array(N); for (let i = 0; i < N; i++) { const p = x ? x[i] : 0, q = y ? y[i] : 0; o[i] = p + (q - p) * t; } return o; };
   const mixMap = (A, B) => { const out = new Map(); for (const k of new Set([...A.keys(), ...B.keys()])) out.set(k, lerp(A.get(k), B.get(k))); return out; };
-  return { N, wild: lerp(a.wild, b.wild), own: mixMap(a.own, b.own), rgb: new Map([...a.rgb, ...b.rgb]) };
+  const reach = a.reach && b.reach ? { own: mixMap(a.reach.own, b.reach.own), wild: lerp(a.reach.wild, b.reach.wild), none: lerp(a.reach.none, b.reach.none) } : b.reach;
+  return { N, w: b.w, h: b.h, wild: lerp(a.wild, b.wild), own: mixMap(a.own, b.own), rgb: new Map([...a.rgb, ...b.rgb]), reach };
 }
 
+// ---- 잉크 경계(2026-12-02 사용자 "이 지도 진짜 이게 최선이야?") ----
+// 옛 손채색 지도처럼: 칸 격자에서 등고선(마칭 스퀘어)으로 매끈한 경계 고리를 뽑아 캔버스 길(Path2D)로 그린다(lib/map-draw.js).
+//  예전 픽셀 물감 층(renderOverlay — 120×75 를 960×600 으로 그려 1600×1000 으로 늘림)은 경계가 흐린 얼룩처럼 보였다.
+export const REACH = 3, WILD_WEIGHT = 0.6;
+// 바다 칸 → 가장 가까운 땅 칸의 주인(REACH 칸까지, 넘으면 바다 그대로)
+export function reachOf(map, R = REACH) {
+  const { w, h, N, owner } = map, nb4 = neighbors(w, h), ext = Int16Array.from(owner), d = new Int16Array(N).fill(-1), q = [];
+  for (let i = 0; i < N; i++) if (owner[i] !== SEA) { d[i] = 0; q.push(i); }
+  for (let hd = 0; hd < q.length; hd++) {
+    const c = q[hd]; if (d[c] >= R) continue;
+    nb4(c, (n) => { if (d[n] < 0) { d[n] = d[c] + 1; ext[n] = ext[c]; q.push(n); } });
+  }
+  return ext;
+}
+// 값 d(칸 가운데에서 잰 값)가 0 보다 큰 곳을 두르는 닫힌 고리들(칸 단위 좌표 [x0,y0,x1,y1,…]) — 격자 밖은 -1 로 본다(늘 닫힌다)
+export function contours(d, w, h) {
+  const W2 = w + 2, at = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? -1 : d[y * w + x]);
+  const key = (x, y, v) => ((y + 1) * W2 + (x + 1)) * 2 + v; // 가로 변(x,y)-(x+1,y) = 0 · 세로 변(x,y)-(x,y+1) = 1
+  const seg = [], link = new Map();
+  const point = (k, x0, y0, x1, y1, a, b) => { if (!link.has(k)) { const t = a / (a - b); link.set(k, { x: x0 + (x1 - x0) * t + 0.5, y: y0 + (y1 - y0) * t + 0.5, s: [] }); } return k; };
+  const add = (p, q) => { const n = seg.length; seg.push([p, q]); link.get(p).s.push(n); link.get(q).s.push(n); };
+  for (let y = -1; y < h; y++) for (let x = -1; x < w; x++) {
+    const a = at(x, y), b = at(x + 1, y), c = at(x + 1, y + 1), e = at(x, y + 1);
+    const A = a > 0, B = b > 0, C = c > 0, E = e > 0;
+    if (A === B && B === C && C === E) continue;
+    const top = A !== B ? point(key(x, y, 0), x, y, x + 1, y, a, b) : -1, right = B !== C ? point(key(x + 1, y, 1), x + 1, y, x + 1, y + 1, b, c) : -1;
+    const bottom = E !== C ? point(key(x, y + 1, 0), x, y + 1, x + 1, y + 1, e, c) : -1, left = A !== E ? point(key(x, y, 1), x, y, x, y + 1, a, e) : -1;
+    const ks = [top, right, bottom, left].filter((k) => k >= 0);
+    if (ks.length === 2) { add(ks[0], ks[1]); continue; }
+    // 안장(마주 보는 두 꼭짓점만 안): 가운데 값으로 이어지는 쪽을 정한다
+    const mid = (a + b + c + e) / 4 > 0;
+    if (A === mid) { add(top, right); add(bottom, left); } else { add(left, top); add(right, bottom); }
+  }
+  const used = new Uint8Array(seg.length), rings = [];
+  for (let s0 = 0; s0 < seg.length; s0++) {
+    if (used[s0]) continue;
+    const ring = []; let s = s0, from = seg[s0][0];
+    while (!used[s]) {
+      used[s] = 1; const p = link.get(from); ring.push(p.x, p.y);
+      const to = seg[s][0] === from ? seg[s][1] : seg[s][0], next = link.get(to).s.find((n) => !used[n]);
+      from = to; if (next === undefined) break; s = next;
+    }
+    if (ring.length >= 6) rings.push(ring);
+  }
+  return rings;
+}
+// 닫힌 고리를 모서리 깎기(Chaikin)로 둥글게 — 이웃 DJ 와 같이 쓰는 경계는 양쪽에서 같은 곡선이 된다
+export function smoothRing(ring, times = 2) {
+  let r = ring;
+  for (let t = 0; t < times; t++) {
+    const n = r.length / 2, o = new Array(n * 4);
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, x0 = r[i * 2], y0 = r[i * 2 + 1], x1 = r[j * 2], y1 = r[j * 2 + 1];
+      o[i * 4] = x0 * 0.75 + x1 * 0.25; o[i * 4 + 1] = y0 * 0.75 + y1 * 0.25; o[i * 4 + 2] = x0 * 0.25 + x1 * 0.75; o[i * 4 + 3] = y0 * 0.25 + y1 * 0.75;
+    }
+    r = o;
+  }
+  return r;
+}
+// 고리 넓이(칸², 방향에 따라 +/-)
+export function ringArea(r) { let a = 0; for (let i = 0, n = r.length; i < n; i += 2) { const j = (i + 2) % n; a += r[i] * r[j + 1] - r[j] * r[i + 1]; } return a / 2; }
+// DJ 마다 경계 고리: 그 DJ 몫이 다른 모든 몫(다른 DJ·숲·먼 바다) 가운데 가장 큰 곳 = 이웃끼리 경계가 꼭 맞는다(틈·겹침 없음)
+//  → Map(DJ 열쇠 → 고리 배열, 칸 단위 좌표)
+export function bordersOf(F) {
+  const R = F.reach, N = F.N, w = F.w, h = F.h, out = new Map();
+  if (!R || !w || !h) return out;
+  // 숲 몫은 WILD_WEIGHT 만큼만 센다: 서버 땅은 가지처럼 가늘게 뻗어 숲 칸과 섞이기도 해서(2026-12-02 벼리 — 50칸 중 대부분이 한 줄짜리 가지)
+  //  그대로 재면 그 DJ 땅이 숲으로 보인다. 흩어진 가지는 한 덩어리 세력권으로 칠하고, 곧은 숲 경계는 반 칸쯤만 바깥으로 나간다.
+  const wild = R.wild ? R.wild.map((v) => v * WILD_WEIGHT) : null;
+  const keys = [...R.own.keys()], fs = [wild, R.none, ...keys.map((k) => R.own.get(k))];
+  const v1 = new Float32Array(N).fill(-1), k1 = new Int16Array(N).fill(-1), v2 = new Float32Array(N).fill(-1);
+  fs.forEach((f, j) => { if (!f) return; for (let i = 0; i < N; i++) { const v = f[i]; if (v > v1[i]) { v2[i] = v1[i]; v1[i] = v; k1[i] = j; } else if (v > v2[i]) v2[i] = v; } });
+  keys.forEach((key, n) => {
+    const j = n + 2, f = fs[j], d = new Float32Array(N);
+    for (let i = 0; i < N; i++) d[i] = f[i] - (k1[i] === j ? Math.max(0, v2[i]) : v1[i]);
+    // 아주 작은 고리(넓이 1.5칸 아래 — 해안에서 잘린 부스러기 등)는 그리지 않는다
+    const rings = contours(d, w, h).filter((r) => Math.abs(ringArea(r)) >= 1.5).map((r) => smoothRing(r));
+    if (rings.length) out.set(key, rings);
+  });
+  return out;
+}
+
+// 화면에 칠해진 주인(잉크 경계와 같은 셈 — 숲은 WILD_WEIGHT): 칸 단위 좌표(x, y) → DJ 열쇠 | null(숲·먼 바다)
+//  가지처럼 흩어진 땅을 한 덩어리로 칠하므로, 누른 자리 말풍선(map-draw.js showWho)도 칸 자료 대신 이것을 따른다.
+export function shownAt(F, x, y) {
+  const R = F?.reach, w = F?.w, h = F?.h;
+  if (!R || !w || !h) return null;
+  const gx = Math.min(w - 1, Math.max(0, x - 0.5)), gy = Math.min(h - 1, Math.max(0, y - 0.5)), x0 = Math.floor(gx), y0 = Math.floor(gy), x1 = Math.min(w - 1, x0 + 1), y1 = Math.min(h - 1, y0 + 1), fx = gx - x0, fy = gy - y0;
+  const at = (f) => (f ? f[y0 * w + x0] * (1 - fx) * (1 - fy) + f[y0 * w + x1] * fx * (1 - fy) + f[y1 * w + x0] * (1 - fx) * fy + f[y1 * w + x1] * fx * fy : 0);
+  let best = null, bv = Math.max(at(R.wild) * WILD_WEIGHT, at(R.none));
+  for (const [key, f] of R.own) { const v = at(f); if (v > bv) { bv = v; best = key; } }
+  return best;
+}
 // ---- 그리기(픽셀) ----
 // geo = {w, h, S, CW, CH, tex, Lb, Mb} · F = fieldsOf/mixFields 결과 · data = ImageData.data(CW×CH×4)
 const K = 8, EPS = 0.002;
@@ -410,49 +508,6 @@ export function renderMap(data, geo, F) {
   }
 }
 
-// ---- 그림 지도 위에 덧칠할 물감(투명한 층) ----
-// Codex 대륙 그림이 있으면 바탕은 그 그림, 이 층은 DJ 땅만 물감처럼 칠한다(숲·바다는 투명 — 그림이 그대로 보인다).
-//  경계 가까이는 물감이 고인 듯 진하게, 경계선은 DJ 색을 어둡게(식민지도 지금 가진 DJ 색 그대로). 해안선은 화면에서 land.png 로 자른다(lib/map-draw.js).
-//  geo = {w, h, S, CW, CH, tex(종이 결 — 물감 얼룩)} · data = 투명 층 ImageData.data
-export function renderOverlay(data, geo, F) {
-  const { w, h, S, CW, CH, tex } = geo, N = w * h;
-  const layers = [...F.own.keys()], L = layers.length, lf = layers.map((k) => F.own.get(k)), lc = layers.map((k) => F.rgb.get(k) || [128, 128, 128]);
-  const cand = new Int16Array(N * K).fill(-1);
-  for (let i = 0; i < N; i++) {
-    let n = 0;
-    if (F.wild[i] > EPS) cand[i * K + n++] = L;
-    for (let k = 0; k < L && n < K; k++) if (lf[k][i] > EPS) cand[i * K + n++] = k;
-  }
-  const seen = new Int32Array(L + 1).fill(-1);
-  let p = 0;
-  for (let py = 0; py < CH; py++) {
-    const gy = (py + 0.5) / S - 0.5, iy = Math.floor(gy), fy = gy - iy, y0 = iy < 0 ? 0 : iy, y1 = iy + 1 > h - 1 ? h - 1 : iy + 1;
-    for (let px = 0; px < CW; px++, p++) {
-      const gx = (px + 0.5) / S - 0.5, ix = Math.floor(gx), fx = gx - ix, x0 = ix < 0 ? 0 : ix, x1 = ix + 1 > w - 1 ? w - 1 : ix + 1;
-      const A = y0 * w + x0, B = y0 * w + x1, C = y1 * w + x0, D = y1 * w + x1, w0 = (1 - fx) * (1 - fy), w1 = fx * (1 - fy), w2 = (1 - fx) * fy, w3 = fx * fy;
-      let bk = -1, bv = -1, sk = -1, sv = 0;
-      for (const corner of [A, B, C, D]) for (let j = 0; j < K; j++) {
-        const k = cand[corner * K + j]; if (k < 0) break;
-        if (seen[k] === p) continue; seen[k] = p;
-        const f = k === L ? F.wild : lf[k], v2 = f[A] * w0 + f[B] * w1 + f[C] * w2 + f[D] * w3;
-        if (v2 > bv) { sk = bk; sv = bv < 0 ? 0 : bv; bk = k; bv = v2; } else if (v2 > sv) { sv = v2; sk = k; }
-      }
-      const T = tex[p], edge = bv - sv, q4 = p * 4;
-      let r = 0, g = 0, b = 0, a = 0;
-      if (bk >= 0 && bk < L) {
-        const c1 = lc[bk];
-        r = c1[0]; g = c1[1]; b = c1[2];
-        a = (0.36 + 0.24 * (1 - Math.min(1, edge / 0.5))) * (0.84 + 0.32 * T);
-        if (edge < 0.08) { const z = 1 - edge / 0.08; r += (c1[0] * 0.6 - r) * z; g += (c1[1] * 0.6 - g) * z; b += (c1[2] * 0.6 - b) * z; a += (0.82 - a) * z; }
-      } else if (bk === L && sk >= 0 && sk < L && edge < 0.08) {
-        const c0 = lc[sk], z = 1 - edge / 0.08;
-        r = c0[0] * 0.6; g = c0[1] * 0.6; b = c0[2] * 0.6; a = 0.6 * z;
-      }
-      data[q4] = r; data[q4 + 1] = g; data[q4 + 2] = b; data[q4 + 3] = a * 255;
-    }
-  }
-}
-
 // ---- 이름 자리 ----
 // inside(i) 인 칸 중 밖에서 가장 먼 칸(덩어리 한가운데)
 export function pole(w, h, inside, fallback) {
@@ -484,7 +539,8 @@ export function labelsOf(map) {
       //  위(예전 자리) → 아래 → 왼쪽 → 오른쪽 차례로, 다른 DJ 땅에 걸리지 않는 첫 자리 · 모두 걸리면 가장 덜 걸리는 자리
       if (Math.abs(lx - kx) < 5 && Math.abs(ly - ky) < 4) {
         const at = (x, y) => { const cx = Math.floor(x), cy = Math.floor(y); return cx >= 0 && cy >= 0 && cx < w && cy < h ? map.owner[cy * w + cx] : SEA; };
-        const other = ([x, y]) => [-2, 0, 2].reduce((s, dx) => { const o = at(x + dx, y); return s + (o >= 0 && o !== k ? 1 : 0); }, 0);
+        // 걸림 점수: 다른 DJ 땅 2 · 숲·바다 1 · 자기 땅 0(2026-12-02 벼리 이름이 성 아래 빈 숲 위에 떠 그 숲이 벼리 땅처럼 보임)
+        const other = ([x, y]) => [-2, 0, 2].reduce((s, dx) => { const o = at(x + dx, y); return s + (o === k ? 0 : o >= 0 ? 2 : 1); }, 0);
         const spots = [[kx, ky - 5.6], [kx, ky + 4.6], [kx - 8, ky], [kx + 8, ky]];
         [lx, ly] = spots.reduce((a, b) => (other(b) < other(a) ? b : a));
       }

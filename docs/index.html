@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-iFXNDiPYp5zbs7WgaQKj4XQ0nOla18QOQ/mN5MHw3vI='; style-src 'self' https://cdn.jsdelivr.net; font-src https://cdn.jsdelivr.net; img-src 'self' data:; media-src data:; connect-src 'self' https://aksegkhhugqvvaidgvro.supabase.co; base-uri 'none'; form-action 'self'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-1ee5gFy7tE1QiWy9OycWvFgj/RNA83mrSSXBz2pVKFU='; style-src 'self' https://cdn.jsdelivr.net; font-src https://cdn.jsdelivr.net; img-src 'self' data:; media-src data:; connect-src 'self' https://aksegkhhugqvvaidgvro.supabase.co; base-uri 'none'; form-action 'self'; object-src 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="description" content="키우기 시즌 2 「몬스터 영토전」(2026년 12월 1일 0시~12월 31일, 한국 시각) — 먼치킨을 쓰는 DJ 방송들이 보스 토벌과 영지전으로 땅을 넓히는 지도와 청취자가 키운 몬스터를 보는 비공식 팬 사이트예요. 스푼 공식 서비스가 아니에요.">
 <meta name="theme-color" content="#1c1e20">
@@ -20,14 +20,14 @@
 <link rel="icon" href="/favicon.ico">
 <title>키우기 시즌 2 · 몬스터 영토전 | 스푼 DJ 키우기</title>
 <!--kg-stamp-->
-<script type="importmap">{"imports":{"/app.js":"/app.js?v=6c713e19d6","/api.js":"/api.js?v=94b657a0cc","/mock.js":"/mock.js?v=01fad6c07f","/lib/boss-core.js":"/lib/boss-core.js?v=f9aa3fa567","/lib/clock.js":"/lib/clock.js?v=ebdd41f78f","/lib/dom.js":"/lib/dom.js?v=11cb181521","/lib/map-core.js":"/lib/map-core.js?v=488a56b2fd","/lib/map-draw.js":"/lib/map-draw.js?v=eed03eb9a0","/lib/monsters.js":"/lib/monsters.js?v=e0b094e83e","/lib/route.js":"/lib/route.js?v=3fdbb8cfee","/lib/sound-unlock.js":"/lib/sound-unlock.js?v=21cac85019","/lib/text.js":"/lib/text.js?v=08b77729d9","/views/boss.js":"/views/boss.js?v=a8ff9eef09","/views/common.js":"/views/common.js?v=6ddf104eef","/views/dex.js":"/views/dex.js?v=4fda6d9422","/views/home.js":"/views/home.js?v=30607677f7","/views/monster-ui.js":"/views/monster-ui.js?v=cb2b016cb8","/kiugi/s2/battle/battle-scene.js":"/kiugi/s2/battle/battle-scene.js?v=0c04929910","/kiugi/s2/battle/timeline.js":"/kiugi/s2/battle/timeline.js?v=16525af875"}}</script>
+<script type="importmap">{"imports":{"/app.js":"/app.js?v=6c713e19d6","/api.js":"/api.js?v=94b657a0cc","/mock.js":"/mock.js?v=01fad6c07f","/lib/boss-core.js":"/lib/boss-core.js?v=f9aa3fa567","/lib/clock.js":"/lib/clock.js?v=ebdd41f78f","/lib/dom.js":"/lib/dom.js?v=11cb181521","/lib/map-core.js":"/lib/map-core.js?v=47d94e72ad","/lib/map-draw.js":"/lib/map-draw.js?v=894029c5a9","/lib/monsters.js":"/lib/monsters.js?v=e0b094e83e","/lib/route.js":"/lib/route.js?v=3fdbb8cfee","/lib/sound-unlock.js":"/lib/sound-unlock.js?v=21cac85019","/lib/text.js":"/lib/text.js?v=08b77729d9","/views/boss.js":"/views/boss.js?v=a8ff9eef09","/views/common.js":"/views/common.js?v=6ddf104eef","/views/dex.js":"/views/dex.js?v=4fda6d9422","/views/home.js":"/views/home.js?v=30607677f7","/views/monster-ui.js":"/views/monster-ui.js?v=cb2b016cb8","/kiugi/s2/battle/battle-scene.js":"/kiugi/s2/battle/battle-scene.js?v=0c04929910","/kiugi/s2/battle/timeline.js":"/kiugi/s2/battle/timeline.js?v=16525af875"}}</script>
 <link rel="modulepreload" href="/app.js?v=6c713e19d6">
 <link rel="modulepreload" href="/api.js?v=94b657a0cc">
 <link rel="modulepreload" href="/lib/boss-core.js?v=f9aa3fa567">
 <link rel="modulepreload" href="/lib/clock.js?v=ebdd41f78f">
 <link rel="modulepreload" href="/lib/dom.js?v=11cb181521">
-<link rel="modulepreload" href="/lib/map-core.js?v=488a56b2fd">
-<link rel="modulepreload" href="/lib/map-draw.js?v=eed03eb9a0">
+<link rel="modulepreload" href="/lib/map-core.js?v=47d94e72ad">
+<link rel="modulepreload" href="/lib/map-draw.js?v=894029c5a9">
 <link rel="modulepreload" href="/lib/monsters.js?v=e0b094e83e">
 <link rel="modulepreload" href="/lib/route.js?v=3fdbb8cfee">
 <link rel="modulepreload" href="/lib/text.js?v=08b77729d9">
@@ -40,7 +40,8 @@
 <link rel="preconnect" href="https://aksegkhhugqvvaidgvro.supabase.co" crossorigin>
 <link rel="preload" href="https://aksegkhhugqvvaidgvro.supabase.co/storage/v1/object/public/tr-snap/map.json" as="fetch" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css" integrity="sha384-uR1wgObmx89ZQ4VVXHdzjbDJZ1PvBK01K+E3GebmaBKdZ87qRJvBWPoPbzWeEd5T" crossorigin="anonymous">
-<link rel="stylesheet" href="/styles.css?v=dcf82746d9">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/hahmlet@5.3.0/800.css" integrity="sha384-u1aQJBNDz1K7BrOtOEoIGDQb3YyxJ+vatqR7AypgEYF38veelxtLYw3p9XQqqEP1" crossorigin="anonymous">
+<link rel="stylesheet" href="/styles.css?v=37e17bc0e8">
 <script type="module" src="/app.js?v=6c713e19d6"></script>
 </head>
 <body>

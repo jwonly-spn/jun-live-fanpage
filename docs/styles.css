@@ -13,6 +13,7 @@
   --on-accent: #fff3e8;
   --good: #abc4a0; --bad: #f1aa98;
   --gold: #d8bb7c; --silver: #c3ced4; --bronze: #d8ab8b; --focus: #dfc38a;
+  --map-font: "Hahmlet", "Noto Serif KR", "AppleMyungjo", "Batang", serif;
   --sea: #9fc0d0; --map-ink: #2a2219; --map-glow: rgb(247, 240, 222);
   --r-xl: 10px; --r-lg: 8px; --r-md: 5px; --r-sm: 3px;
   --font: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
@@ -139,7 +140,7 @@ p, li, figcaption, small, .note { text-wrap: pretty; }
 .s2-labels { position: absolute; inset: 0; pointer-events: none; }
 .s2-label { position: absolute; transform: translate(-50%, -50%); text-align: center; color: var(--map-ink); font-weight: 900; line-height: 1.05; letter-spacing: -.02em; white-space: nowrap;
   text-shadow: 0 0 2px var(--map-glow), 0 0 5px rgba(247, 240, 222, .95), 0 0 9px rgba(247, 240, 222, .7); transition: left .6s var(--ease), top .6s var(--ease), translate .3s ease; }
-.s2-label b { display: block; font-weight: 900; }
+.s2-label b { display: block; font-family: var(--map-font); font-weight: 800; color: var(--ink, var(--map-ink)); letter-spacing: .14em; margin-right: -.14em; }
 .s2-label small { display: block; margin-top: 2px; font-size: max(12px, 1.45cqi); font-weight: 800; letter-spacing: 0; font-variant-numeric: tabular-nums; }
 .s2-label.up small { color: #2f6b34; }
 .s2-label.down small { color: #9a3a2a; }

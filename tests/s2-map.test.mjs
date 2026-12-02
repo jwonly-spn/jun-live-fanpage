@@ -9,6 +9,8 @@ import { simulate, DEMO_DJS } from '../docs/mock.js';
 const docs = new URL('../docs/', import.meta.url);
 const grid = JSON.parse(await readFile(new URL('s2/land-grid.json', docs), 'utf8'));
 const land = mc.landFromGrid(grid);
+// (x, y) 가 고리들 안인가(짝홀 규칙 — 화면이 쓰는 evenodd 와 같다)
+const inside = (rings, x, y) => { let c = false; for (const r of rings || []) for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) { const xi = r[i], yi = r[i + 1], xj = r[j], yj = r[j + 1]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c; } return c; };
 
 test('줄인 글(RLE): "값*개수" 와 값 쌍·풀어 쓴 배열을 읽고, 길이가 다르거나 모양이 틀리면 null · 만들고 다시 읽으면 같다', () => {
   assert.deepEqual([...mc.decodeRle('-2*3,-1,4*2', 6)], [-2, -2, -2, -1, 4, 4]);
@@ -136,40 +138,62 @@ test('식민지(2026-12-02 사용자 "식민지 표시 때문에 너무 거슬�
   const m = mc.parseMap({ grid: { w, h }, owner: mc.encodeRle(owner), col: mc.encodeRle(col), djs: [{ id: 1, name: '먼치', color: '#e34948', cap: 0 }, { id: 2, name: '나비', color: '#008300', cap: 29 }] });
   assert.deepEqual(mc.labelsOf(m).map((l) => l.name), ['먼치', '나비'], '떨어진 식민지에 이름을 또 달지 않는다');
   assert.equal(m.djs[m.col[4 * w + 24]].name, '나비', '누르면 "원래 나비 땅" 을 알 수 있게 원래 주인은 그대로 읽어 둔다');
-  // 그리기: 식민지 칸은 지금 가진 DJ 색 하나(줄무늬 없음) — 물감 층에 원래 주인 색이 섞이지 않는다
+  // 그리기: 식민지 칸은 지금 가진 DJ 색 하나(줄무늬 없음) — 잉크 경계도 먼치 고리 안, 나비 고리 밖
   const F = mc.fieldsOf(m);
   assert.equal(F.col, undefined, '식민지 줄무늬 몫을 만들지 않는다');
-  const S = 4, CW = w * S, CH = h * S, o = new Uint8ClampedArray(CW * CH * 4);
-  mc.renderOverlay(o, { w, h, S, CW, CH, tex: new Float32Array(CW * CH).fill(0.5) }, F);
-  const red = m.djs[0].rgb;
-  for (let py = 3 * S; py < 6 * S; py++) for (let px = 24 * S; px < 26 * S; px++) {
-    const q = (py * CW + px) * 4;
-    assert.deepEqual([o[q], o[q + 1], o[q + 2]], red, `식민지 한가운데(${px},${py})는 먼치 색 그대로`);
-  }
+  const B = mc.bordersOf(F);
+  assert.ok(inside(B.get('1'), 25.5, 4.5), '식민지 한가운데는 먼치 땅으로 칠한다');
+  assert.ok(!inside(B.get('2'), 25.5, 4.5), '나비 고리는 식민지를 비워 둔다');
+  assert.equal(mc.shownAt(F, 25.5, 4.5), '1', '누르면 보이는 주인도 먼치');
 });
 
-test('그리기: 컴퓨터 그림(renderMap)은 모든 칸을 칠하고, 그림 지도 물감 층(renderOverlay)은 DJ 땅만 칠한다(숲 한가운데·바다는 투명)', () => {
+test('그리기: 컴퓨터 그림(renderMap)은 모든 칸을 칠하고, 그림 지도 잉크 경계(bordersOf)는 DJ 땅만 두른다(숲 한가운데·바다는 밖)', () => {
   mc.setDefaultLand(land);
   const j = simulate({ djs: 3, day: 6, land: land.land }), m = mc.parseMap(j), F = mc.fieldsOf(m);
   const S = 2, CW = m.w * S, CH = m.h * S, tex = mc.paperTexture(CW, CH);
   const a = new Uint8ClampedArray(CW * CH * 4);
   mc.renderMap(a, { ...mc.terrain(m.land, m.w, m.h), S, CW, CH, tex }, F);
   for (let p = 3; p < a.length; p += 4) assert.equal(a[p], 255);
-  const o = new Uint8ClampedArray(CW * CH * 4);
-  mc.renderOverlay(o, { w: m.w, h: m.h, S, CW, CH, tex }, F);
-  const at = (cell) => { const x = (cell % m.w) * S + 1, y = Math.floor(cell / m.w) * S + 1; return o[(y * CW + x) * 4 + 3]; };
-  const cap = m.djs[0].cap;
-  assert.ok(at(cap) > 60, '기지 칸은 물감');
-  assert.equal(at(0), 0, '구석 바다는 투명');
-  // 숲 한가운데(주변 5칸 안에 DJ 땅이 없는 숲)
+  const B = mc.bordersOf(F), all = [...B.values()].flat();
+  const cap = m.djs[0].cap, cx = (cap % m.w) + 0.5, cy = Math.floor(cap / m.w) + 0.5;
+  assert.ok(inside(B.get(m.djs[0].key), cx, cy), '기지 칸은 그 DJ 고리 안');
+  assert.equal(mc.shownAt(F, cx, cy), m.djs[0].key);
+  assert.ok(!inside(all, 0.5, 0.5), '구석 바다는 고리 밖');
+  // 숲 한가운데(주변 3칸 안에 DJ 땅이 없는 숲)
   const deep = [...Array(m.N).keys()].find((i) => { if (m.owner[i] !== mc.WILD) return false; const x = i % m.w, y = Math.floor(i / m.w); for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) { const k = (y + dy) * m.w + x + dx; if (m.owner[k] >= 0) return false; } return true; });
-  assert.equal(at(deep), 0, '숲 한가운데는 투명(그림 그대로)');
-  // 번지듯: 섞은 몫은 두 몫 사이
+  assert.ok(!inside(all, (deep % m.w) + 0.5, Math.floor(deep / m.w) + 0.5), '숲 한가운데는 고리 밖(그림 그대로)');
+  assert.equal(mc.shownAt(F, (deep % m.w) + 0.5, Math.floor(deep / m.w) + 0.5), null);
+  // 번지듯: 섞은 몫은 두 몫 사이(경계용 몫도 같이)
   const F2 = mc.fieldsOf(mc.parseMap(simulate({ djs: 3, day: 9, land: land.land }))), mid = mc.mixFields(F, F2, 0.5);
   const key = [...F2.own.keys()][0], i = cap;
   assert.ok(Math.abs(mid.own.get(key)[i] - ((F.own.get(key)?.[i] || 0) + F2.own.get(key)[i]) / 2) < 1e-6);
+  assert.ok(Math.abs(mid.reach.own.get(key)[i] - ((F.reach.own.get(key)?.[i] || 0) + F2.reach.own.get(key)[i]) / 2) < 1e-6);
+  assert.ok(mc.bordersOf(mid).size > 0);
   assert.equal(mc.mixFields(F, F2, 1), F2);
   mc.setDefaultLand(null);
+});
+
+test('잉크 경계(2026-12-02 사용자 "이 지도 진짜 이게 최선이야?"): 이웃 DJ 경계는 꼭 맞고 · 해안 쪽은 바다로 넓혀 두르고 · 한 칸짜리 부스러기는 그리지 않는다 · 가지처럼 흩어진 땅은 한 덩어리', () => {
+  const w = 24, h = 12, N = w * h, owner = Array(N).fill(-1);
+  const box = (x0, y0, x1, y1, v) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) owner[y * w + x] = v; };
+  box(0, 0, w, 1, -2); box(0, h - 1, w, h, -2); // 위·아래 바다
+  box(2, 1, 10, 11, 1); box(10, 1, 18, 11, 2); // 먼치 | 나비(맞닿음)
+  owner[5 * w + 21] = 1; // 숲 속 한 칸짜리 먼치 땅
+  const m = mc.parseMap({ grid: { w, h }, owner: mc.encodeRle(owner), djs: [{ id: 1, name: '먼치', color: '#e34948' }, { id: 2, name: '나비', color: '#008300' }] });
+  const F = mc.fieldsOf(m), B = mc.bordersOf(F), a = B.get('1'), b = B.get('2');
+  for (let y = 2; y < 10; y++) {
+    assert.ok(inside(a, 9.7, y + 0.5) && !inside(b, 9.7, y + 0.5), `경계 왼쪽(${y})은 먼치만`);
+    assert.ok(inside(b, 10.3, y + 0.5) && !inside(a, 10.3, y + 0.5), `경계 오른쪽(${y})은 나비만`);
+  }
+  assert.ok(inside(a, 6, 0.6), '해안: 바다 쪽으로 넓혀 둘러서 띠·선이 땅 그림 밖(바다)에 놓인다');
+  assert.ok(!inside(a, 21.5, 5.5), '한 칸짜리 부스러기는 고리가 없다');
+  assert.equal(a.length, 1, '먼치 고리는 하나');
+  assert.ok(Math.abs(mc.ringArea(mc.contours(Float32Array.from({ length: 9 * 9 }, (_, i) => ((i % 9) >= 3 && (i % 9) < 6 && i >= 27 && i < 54 ? 1 : -1)), 9, 9)[0])) > 4, '3×3 덩어리는 고리 하나');
+  // 가지: 숲과 줄무늬로 섞인 땅(한 줄 건너 한 줄)은 한 덩어리로 칠한다(숲 무게 WILD_WEIGHT)
+  const o2 = Array(N).fill(-1); for (let y = 2; y < 10; y += 2) for (let x = 4; x < 16; x++) o2[y * w + x] = 1;
+  const m2 = mc.parseMap({ grid: { w, h }, owner: mc.encodeRle(o2), djs: [{ id: 1, name: '먼치', color: '#e34948' }] }), F2 = mc.fieldsOf(m2);
+  assert.ok(inside(mc.bordersOf(F2).get('1'), 10.5, 5.5), '줄 사이 숲 칸도 먼치 세력권으로 칠한다');
+  assert.equal(mc.shownAt(F2, 10.5, 5.5), '1');
 });
 
 test('남은 날(한국 날짜): 시작 전 · 시즌 중 · 마지막 날 · 끝', () => {
