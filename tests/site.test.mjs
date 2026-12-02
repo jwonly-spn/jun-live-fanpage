@@ -161,7 +161,7 @@ test('공유·검색용 머리 정보: 파비콘 · 테마 색 · 공통 미리�
 test('모양: 보안 규칙상 style 속성을 쓰지 않고(위치·색은 CSSOM 만), 화면 클래스는 styles.css 에 있다 · 어두운 화면 색', async () => {
   const css = await text('styles.css');
   for (const cls of ['kg-unofficial', 'kg-topnote', 'kg-topnote-text', 'kg-topnote-x', 'fp-top', 'fp-logo', 'fp-foot-legal', 'kg-cmd', 'toast',
-    's2-map-hero', 's2-map-head', 's2-map-scroll', 's2-map-stage', 's2-canvas', 's2-labels', 's2-label', 's2-col', 's2-map-overlay', 's2-legend', 's2-clock', 's2-prize',
+    's2-map-hero', 's2-map-head', 's2-map-scroll', 's2-map-stage', 's2-canvas', 's2-labels', 's2-label', 's2-who', 's2-map-overlay', 's2-legend', 's2-clock', 's2-prize',
     's2-board', 's2-rank', 's2-rank-row', 's2-feed', 's2-mrank', 's2-mrank-row', 's2-mrank-id', 's2-find', 's2-find-form', 's2-input', 's2-person', 's2-lead', 's2-mon-row', 's2-how-card', 's2-cmds', 's2-ring-line',
     'mon-art', 'mon-ph-ball', 'mon-ph-pips', 'mon-type', 'mon-soon', 's2-dex-banner', 's2-type', 's2-species', 's2-sp', 's2-stages', 's2-growth-list',
     's2-intro', 's2-intro-text', 's2-sp-head', 's2-rare', 's2-chips', 's2-lore', 's2-lore-in', 's2-lore-text', 's2-lore-stages', 's2-lore-stage', 's2-lore-dex', 's2-lore-locked'])

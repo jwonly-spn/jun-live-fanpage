@@ -1,5 +1,6 @@
 // 시즌 2 "몬스터 영토전" 지도 계산 — DOM 없이 동작(노드 시험이 그대로 부른다).
-// 그리는 규칙은 기획 보고서(기획\시즌2-몬스터영토전\report.html)의 MapCore 를 옮겼다: 종이 결 · 물감처럼 번진 경계 · 식민지 줄무늬 · 산·나무·물결.
+// 그리는 규칙은 기획 보고서(기획\시즌2-몬스터영토전\report.html)의 MapCore 를 옮겼다: 종이 결 · 물감처럼 번진 경계 · 산·나무·물결.
+//  식민지는 지금 가진 DJ 색으로만 칠한다(2026-12-02 사용자 — 예전 원래 주인 줄무늬·"○○ 땅 · △△ 지배 중" 글은 없앰. 누가 가졌는지는 땅을 누르면 — map-draw.js showWho).
 // 지도 파일 = 영토 서버가 공개 저장소에 올리는 tr-snap/map.json (약속 문서 spec.md 5절):
 //   {season, updatedAt, endsAt, grid:{w,h}, owner:"RLE", col:"RLE", djs:[{id,name,color,cap,pct,colPct,ruledPct,dayDelta}], feed:[…], prize:{text}}
 //   · owner·col 은 칸(가로 w × 세로 h, 왼쪽 위부터 줄마다)마다 값 하나를 "값*개수" 로 줄인 글: 예 "-2*240,-1*12,3*4,-1" (개수가 1이면 "*1" 생략)
@@ -201,6 +202,50 @@ export function djColor(value, seed) {
   const c = parseColor(value);
   return c && !isBlueish(c) ? c : paletteColor(seed);
 }
+// 눈에 보이는 색 차이(CIELAB ΔE76 — 30 아래면 지도 위 물감에서 헷갈린다. 2026-12-02 다미 #1baf7a · 벼리 #29ae7c = 2.6)
+export function colorGap(a, b) {
+  const lab = ([r, g, b2]) => {
+    const f = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+    const R = f(r), G = f(g), B = f(b2), t = (v) => (v > 0.008856 ? Math.cbrt(v) : 7.787 * v + 16 / 116);
+    const X = t((R * 0.4124 + G * 0.3576 + B * 0.1805) / 0.95047), Y = t(R * 0.2126 + G * 0.7152 + B * 0.0722), Z = t((R * 0.0193 + G * 0.1192 + B * 0.9505) / 1.08883);
+    return [116 * Y - 16, 500 * (X - Y), 200 * (Y - Z)];
+  };
+  const p = lab(a), q = lab(b);
+  return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+}
+export const COLOR_GAP_MIN = 30, HUE_GAP_MIN = 25;
+// 바꿔 줄 때 먼저 써 보는 색(물감을 얇게 칠해도 색깔 종류가 또렷한 것부터): 자홍 · 산딸기 · 주황 · 갈색 · 분홍 · 연두 · 올리브 · 산호 · 황토 · 밤색
+const SPARE = [[208, 60, 168], [184, 51, 106], [212, 86, 28], [140, 90, 43], [224, 96, 126], [154, 205, 50], [107, 142, 35], [250, 128, 96], [200, 160, 110], [120, 50, 50]];
+// 색깔 종류(색상) 차이(0~180도) — 회색처럼 채도가 낮은 색은 색상이 없어 180(늘 다름)
+function hueGap(a, b) {
+  const p = hueSat(a), q = hueSat(b);
+  if (p.sat < 0.25 || q.sat < 0.25) return 180;
+  const d = Math.abs(p.hue - q.hue) % 360;
+  return d > 180 ? 360 - d : d;
+}
+// 지도에 함께 있는 DJ 색이 서로 헷갈리지 않게: 먼저 들어온 방(번호 작은 순)은 제 색 그대로, 앞 방들과 너무 비슷한 색(ΔE 30 아래)이면 바꾼다.
+//  물감을 얇게 칠하면 밝기 차이는 줄고 색깔 종류만 남아서(2026-12-02 — 밝은 연두로 바꿔도 초록 셋이 돼 보임) 고르는 차례:
+//  ① SPARE → 처음 16색 → 만든 색(파랑 없음 · 회색·너무 어둡거나 밝은 색 뺌) 가운데 앞 방들과 ΔE 30 이상이고 색상도 25도 넘게 다른 첫 색
+//  ② 그런 색이 없으면(방이 아주 많을 때) 앞 방들과 ΔE 가 가장 먼 색. 같은 지도면 늘 같은 결과(새 방이 들어와도 앞 방 색은 그대로).
+export function distinctColors(list) {
+  const pool = [], seen = new Set();
+  for (const c of [...SPARE, ...MAP_PALETTE, ...Array.from({ length: 48 }, (_, i) => paletteColor(16 + i))]) {
+    const { sat, light } = hueSat(c), k = c.join();
+    if (sat >= 0.35 && light >= 0.28 && light <= 0.72 && !isBlueish(c) && !seen.has(k)) { seen.add(k); pool.push(c); }
+  }
+  const kept = [];
+  for (const d of list.slice().sort((a, b) => a.seed - b.seed)) {
+    const gap = (c) => kept.reduce((m, k) => Math.min(m, colorGap(c, k)), Infinity);
+    const hue = (c) => kept.reduce((m, k) => Math.min(m, hueGap(c, k)), 180);
+    if (gap(d.rgb) < COLOR_GAP_MIN) {
+      let best = pool.find((c) => gap(c) >= COLOR_GAP_MIN && hue(c) >= HUE_GAP_MIN);
+      if (!best) { let bestGap = gap(d.rgb); best = d.rgb; for (const c of pool) { const g = gap(c); if (g > bestGap + 0.01) { best = c; bestGap = g; } } }
+      d.rgb = best.slice();
+    }
+    kept.push(d.rgb);
+  }
+  return list;
+}
 export const cssColor = ([r, g, b], a = 1) => (a === 1 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${a})`);
 
 // ---- 지도 파일 읽기 ----
@@ -263,6 +308,9 @@ export function parseMap(json) {
       pct: num(d.pct) ?? pctOf(cells[i]), colPct: num(d.colPct) ?? pctOf(colCells[i]), ruledPct: num(d.ruledPct) ?? pctOf(ruledCells[i]), dayDelta: num(d.dayDelta),
     };
   });
+  // 비슷한 색끼리 헷갈리지 않게(서버 색이 겹쳐도 — 2026-12-02)
+  const tint = distinctColors(djs.map((d, i) => ({ seed: byId ? list[i].id : i, rgb: d.rgb })));
+  tint.forEach((t, i) => { djs[i].rgb = t.rgb; });
   const feed = (Array.isArray(json.feed) ? json.feed : []).map((x) => (typeof x === 'string' ? { text: cleanText(x, 160) } : x && typeof x === 'object' ? { text: cleanText(x.text, 160), at: timeOf(x.at, null) } : null))
     .filter((x) => x && x.text).slice(0, FEED_MAX);
   const prize = cleanText(json.prize?.text, 80) || PRIZE_TEXT;
@@ -288,17 +336,17 @@ export function sameMap(a, b) {
 }
 
 // ---- 물감 경계(흐린 땅 몫) ----
-// 지도 → {wild, own: Map(DJ 열쇠 → 흐린 몫), col: Map(원래 주인 DJ 열쇠 → 흐린 몫), rgb: Map(열쇠 → 색)}
+// 지도 → {wild, own: Map(DJ 열쇠 → 흐린 몫), rgb: Map(열쇠 → 색)}
+//  식민지는 지금 가진 DJ 땅과 같은 색으로 칠한다(2026-12-02 사용자 "식민지 표시 때문에 너무 거슬려 · 색깔로만" — 예전 원래 주인 줄무늬는 없앰)
 export function fieldsOf(map) {
-  const { w, h, N, owner, col, djs } = map;
+  const { w, h, N, owner, djs } = map;
   const ind = (test) => { const a = new Float32Array(N); let any = false; for (let i = 0; i < N; i++) if (test(i)) { a[i] = 1; any = true; } return any ? blur2(a, w, h) : null; };
-  const own = new Map(), colf = new Map(), rgb = new Map();
+  const own = new Map(), rgb = new Map();
   djs.forEach((d, k) => {
     rgb.set(d.key, d.rgb);
     const f = ind((i) => owner[i] === k); if (f) own.set(d.key, f);
-    const c = ind((i) => col[i] === k); if (c) colf.set(d.key, c);
   });
-  return { N, wild: ind((i) => owner[i] === WILD) || new Float32Array(N), own, col: colf, rgb };
+  return { N, wild: ind((i) => owner[i] === WILD) || new Float32Array(N), own, rgb };
 }
 // 두 흐린 몫 사이(t=0 옛 지도, 1 새 지도) — 경계가 번지듯 움직인다
 export function mixFields(a, b, t) {
@@ -306,26 +354,23 @@ export function mixFields(a, b, t) {
   if (t <= 0) return a;
   const N = b.N, lerp = (x, y) => { const o = new Float32Array(N); for (let i = 0; i < N; i++) { const p = x ? x[i] : 0, q = y ? y[i] : 0; o[i] = p + (q - p) * t; } return o; };
   const mixMap = (A, B) => { const out = new Map(); for (const k of new Set([...A.keys(), ...B.keys()])) out.set(k, lerp(A.get(k), B.get(k))); return out; };
-  return { N, wild: lerp(a.wild, b.wild), own: mixMap(a.own, b.own), col: mixMap(a.col, b.col), rgb: new Map([...a.rgb, ...b.rgb]) };
+  return { N, wild: lerp(a.wild, b.wild), own: mixMap(a.own, b.own), rgb: new Map([...a.rgb, ...b.rgb]) };
 }
 
 // ---- 그리기(픽셀) ----
 // geo = {w, h, S, CW, CH, tex, Lb, Mb} · F = fieldsOf/mixFields 결과 · data = ImageData.data(CW×CH×4)
-const K = 8, KC = 4, EPS = 0.002;
+const K = 8, EPS = 0.002;
 export function renderMap(data, geo, F) {
   const { w, h, S, CW, CH, tex, Lb, Mb } = geo, N = w * h;
   const layers = [...F.own.keys()], L = layers.length, lf = layers.map((k) => F.own.get(k)), lc = layers.map((k) => F.rgb.get(k) || [128, 128, 128]);
-  const ckeys = [...F.col.keys()], cf = ckeys.map((k) => F.col.get(k)), cc = ckeys.map((k) => F.rgb.get(k) || [128, 128, 128]);
   // 칸마다 가까이 있는 주인 목록(숲 = L) — 그림 칸마다 모든 DJ 를 보지 않게
-  const cand = new Int16Array(N * K).fill(-1), ccand = new Int16Array(N * KC).fill(-1);
+  const cand = new Int16Array(N * K).fill(-1);
   for (let i = 0; i < N; i++) {
     let n = 0;
     if (F.wild[i] > EPS) cand[i * K + n++] = L;
     for (let k = 0; k < L && n < K; k++) if (lf[k][i] > EPS) cand[i * K + n++] = k;
-    let m = 0;
-    for (let k = 0; k < ckeys.length && m < KC; k++) if (cf[k][i] > EPS) ccand[i * KC + m++] = k;
   }
-  const seen = new Int32Array(L + 1).fill(-1), cseen = new Int32Array(ckeys.length + 1).fill(-1);
+  const seen = new Int32Array(L + 1).fill(-1);
   let p = 0;
   for (let py = 0; py < CH; py++) {
     const gy = (py + 0.5) / S - 0.5, iy = Math.floor(gy), fy = gy - iy, y0 = iy < 0 ? 0 : iy, y1 = iy + 1 > h - 1 ? h - 1 : iy + 1;
@@ -355,19 +400,6 @@ export function renderMap(data, geo, F) {
         } else {
           const c1 = lc[bk]; let al = 0.3 + 0.34 * (1 - Math.min(1, edge / 0.5)); al *= 0.88 + 0.24 * T;
           r += (c1[0] - r) * al; g += (c1[1] - g) * al; b += (c1[2] - b) * al;
-          // 식민지: 이긴 DJ 색 위에 원래 주인 색 줄무늬
-          if (((px + py) % 16) < 6) {
-            for (const corner of [A, B, C, D]) {
-              let done = false;
-              for (let j = 0; j < KC; j++) {
-                const k = ccand[corner * KC + j]; if (k < 0) break;
-                if (cseen[k] === p) continue; cseen[k] = p;
-                const f = cf[k], cv = f[A] * w0 + f[B] * w1 + f[C] * w2 + f[D] * w3;
-                if (cv > 0.5) { const c3 = cc[k]; r += (c3[0] - r) * 0.5; g += (c3[1] - g) * 0.5; b += (c3[2] - b) * 0.5; done = true; break; }
-              }
-              if (done) break;
-            }
-          }
           if (edge < 0.08) { const z2 = (1 - edge / 0.08) * 0.75; r += (c1[0] * 0.62 - r) * z2; g += (c1[1] * 0.62 - g) * z2; b += (c1[2] * 0.62 - b) * z2; }
         }
         const sh2 = 0.9 + 0.15 * T; r *= sh2; g *= sh2; b *= sh2;
@@ -380,21 +412,18 @@ export function renderMap(data, geo, F) {
 
 // ---- 그림 지도 위에 덧칠할 물감(투명한 층) ----
 // Codex 대륙 그림이 있으면 바탕은 그 그림, 이 층은 DJ 땅만 물감처럼 칠한다(숲·바다는 투명 — 그림이 그대로 보인다).
-//  경계 가까이는 물감이 고인 듯 진하게, 경계선은 DJ 색을 어둡게, 식민지는 원래 주인 색 줄무늬. 해안선은 화면에서 land.png 로 자른다(lib/map-draw.js).
+//  경계 가까이는 물감이 고인 듯 진하게, 경계선은 DJ 색을 어둡게(식민지도 지금 가진 DJ 색 그대로). 해안선은 화면에서 land.png 로 자른다(lib/map-draw.js).
 //  geo = {w, h, S, CW, CH, tex(종이 결 — 물감 얼룩)} · data = 투명 층 ImageData.data
 export function renderOverlay(data, geo, F) {
   const { w, h, S, CW, CH, tex } = geo, N = w * h;
   const layers = [...F.own.keys()], L = layers.length, lf = layers.map((k) => F.own.get(k)), lc = layers.map((k) => F.rgb.get(k) || [128, 128, 128]);
-  const ckeys = [...F.col.keys()], cf = ckeys.map((k) => F.col.get(k)), cc = ckeys.map((k) => F.rgb.get(k) || [128, 128, 128]);
-  const cand = new Int16Array(N * K).fill(-1), ccand = new Int16Array(N * KC).fill(-1);
+  const cand = new Int16Array(N * K).fill(-1);
   for (let i = 0; i < N; i++) {
     let n = 0;
     if (F.wild[i] > EPS) cand[i * K + n++] = L;
     for (let k = 0; k < L && n < K; k++) if (lf[k][i] > EPS) cand[i * K + n++] = k;
-    let m = 0;
-    for (let k = 0; k < ckeys.length && m < KC; k++) if (cf[k][i] > EPS) ccand[i * KC + m++] = k;
   }
-  const seen = new Int32Array(L + 1).fill(-1), cseen = new Int32Array(ckeys.length + 1).fill(-1);
+  const seen = new Int32Array(L + 1).fill(-1);
   let p = 0;
   for (let py = 0; py < CH; py++) {
     const gy = (py + 0.5) / S - 0.5, iy = Math.floor(gy), fy = gy - iy, y0 = iy < 0 ? 0 : iy, y1 = iy + 1 > h - 1 ? h - 1 : iy + 1;
@@ -414,18 +443,6 @@ export function renderOverlay(data, geo, F) {
         const c1 = lc[bk];
         r = c1[0]; g = c1[1]; b = c1[2];
         a = (0.36 + 0.24 * (1 - Math.min(1, edge / 0.5))) * (0.84 + 0.32 * T);
-        if (((px + py) % 16) < 6) {
-          for (const corner of [A, B, C, D]) {
-            let done = false;
-            for (let j = 0; j < KC; j++) {
-              const k = ccand[corner * KC + j]; if (k < 0) break;
-              if (cseen[k] === p) continue; cseen[k] = p;
-              const f = cf[k], cv = f[A] * w0 + f[B] * w1 + f[C] * w2 + f[D] * w3;
-              if (cv > 0.5) { const c3 = cc[k]; r += (c3[0] - r) * 0.7; g += (c3[1] - g) * 0.7; b += (c3[2] - b) * 0.7; a = Math.max(a, 0.62); done = true; break; }
-            }
-            if (done) break;
-          }
-        }
         if (edge < 0.08) { const z = 1 - edge / 0.08; r += (c1[0] * 0.6 - r) * z; g += (c1[1] * 0.6 - g) * z; b += (c1[2] * 0.6 - b) * z; a += (0.82 - a) * z; }
       } else if (bk === L && sk >= 0 && sk < L && edge < 0.08) {
         const c0 = lc[sk], z = 1 - edge / 0.08;
@@ -463,7 +480,14 @@ export function labelsOf(map) {
     let lx = (bi % w) + 0.5, ly = Math.floor(bi / w) + 0.5;
     if (cap !== null) {
       const kx = (cap % w) + 0.5, ky = Math.floor(cap / w) + 0.5;
-      if (Math.abs(lx - kx) < 5 && Math.abs(ly - ky) < 4) { lx = kx; ly = ky - 5.6; }
+      // 이름이 성을 가리면 성 위나 아래로 — 그 자리가 다른 DJ 땅이면 그 DJ 이름처럼 보여서(2026-12-02 벼리 이름이 다미 땅 위에)
+      //  위(예전 자리) → 아래 → 왼쪽 → 오른쪽 차례로, 다른 DJ 땅에 걸리지 않는 첫 자리 · 모두 걸리면 가장 덜 걸리는 자리
+      if (Math.abs(lx - kx) < 5 && Math.abs(ly - ky) < 4) {
+        const at = (x, y) => { const cx = Math.floor(x), cy = Math.floor(y); return cx >= 0 && cy >= 0 && cx < w && cy < h ? map.owner[cy * w + cx] : SEA; };
+        const other = ([x, y]) => [-2, 0, 2].reduce((s, dx) => { const o = at(x + dx, y); return s + (o >= 0 && o !== k ? 1 : 0); }, 0);
+        const spots = [[kx, ky - 5.6], [kx, ky + 4.6], [kx - 8, ky], [kx + 8, ky]];
+        [lx, ly] = spots.reduce((a, b) => (other(b) < other(a) ? b : a));
+      }
     }
     out.push({ k, key: d.key, name: d.name, x: lx / w, y: Math.max(0.04, ly / h), cells: d.cells, pct: d.pct, colPct: d.colPct, ruledPct: d.ruledPct, dayDelta: d.dayDelta, cap });
   });
@@ -484,7 +508,6 @@ export function coloniesOf(map, min = 10) {
   return out;
 }
 export const colonyText = (c) => `${c.fromName} 땅 · ${c.rulerName} 지배 중`;
-
 // ---- 글 ----
 export const f1 = (v) => (Math.round((Number(v) || 0) * 10) / 10).toFixed(1);
 export function pctText(v) { return `${f1(v)}%`; }

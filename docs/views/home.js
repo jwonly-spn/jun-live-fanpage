@@ -79,12 +79,15 @@ function mapHero(app) {
   const narrow = () => typeof matchMedia === 'function' && matchMedia('(max-width: 899px)').matches;
   const bigOpen = h('button', { type: 'button', class: 's2-big-open', onclick: () => openBig(stage, scroller, bigOpen) }, icon('search', { size: 17 }), '지도 크게 보기');
   scroller.addEventListener('click', () => { if (narrow() && !stage.closest('.s2-big')) openBig(stage, scroller, bigOpen); });
+  // 땅을 누르면 누구 땅인지 말풍선(2026-12-02 — 식민지 이름표 대신): 넓은 화면은 바로, 휴대폰은 크게 보기 안에서(작은 지도를 누르면 크게 보기가 열린다)
+  stage.addEventListener('click', (e) => { if (!narrow() || stage.closest('.s2-big')) ms?.showWho(e.clientX, e.clientY); });
   const frame = h('div', { class: 's2-map-frame' }, scroller, overlay);
   const hint = h('p', { class: 's2-pan-hint' }, icon('arrow', { size: 14 }), '옆으로 밀어서 지도 전체를 보세요');
   const legend = h('ul', { class: 's2-legend', 'aria-label': '지도 보는 법' },
     h('li', null, h('i', { class: 'lg-wild' }), '숲(아무도 없는 땅 — 보스를 잡으면 우리 땅)'),
     h('li', null, h('i', { class: 'lg-dj' }), 'DJ 땅(물감으로 칠해요)'),
-    h('li', null, h('i', { class: 'lg-col' }), '식민지(이긴 DJ 색 + 원래 주인 줄무늬)'),
+    h('li', null, h('i', { class: 'lg-col' }), '식민지(이긴 DJ 색으로 칠해요)'),
+    h('li', null, h('i', { class: 'lg-tap' }), '땅을 누르면 누구 땅인지 보여요'),
     h('li', null, h('i', { class: 'lg-cap' }), '성 = 기지 1%(식민지가 되지 않아요)'));
   const el = h('section', { class: 's2-map-hero', 'aria-labelledby': 's2-title' }, h('div', { class: 's2-map-wrap' }, head, hud, frame, bigOpen), h('div', { class: 's2-under' }, hint, legend));
   el.querySelector('.s2-title').id = 's2-title';
@@ -187,7 +190,7 @@ function openBig(stage, home, opener) {
   const minus = h('button', { type: 'button', class: 's2-big-btn', 'aria-label': '작게 보기', onclick: () => zoom(-1) }, h('span', { 'aria-hidden': 'true' }, '−'));
   const plus = h('button', { type: 'button', class: 's2-big-btn', 'aria-label': '크게 보기', onclick: () => zoom(1) }, icon('plus', { size: 18 }));
   const closer = h('button', { type: 'button', class: 's2-big-btn s2-big-close', onclick: () => close(false) }, icon('close', { size: 18 }), '닫기');
-  const tip = h('p', { class: 's2-big-tip' }, '손가락으로 밀어서 둘러보세요');
+  const tip = h('p', { class: 's2-big-tip' }, '밀어서 둘러보고, 땅을 누르면 주인이 보여요');
   const box = h('div', { class: 's2-big', role: 'dialog', 'aria-modal': 'true', 'aria-label': '영토 지도 크게 보기' },
     h('div', { class: 's2-big-bar' }, h('b', { class: 's2-big-title' }, icon('map', { size: 18 }), '영토 지도'), h('div', { class: 's2-big-tools' }, minus, levelText, plus), closer),
     scroll, tip);
@@ -351,7 +354,7 @@ function howSection(app) {
     h('ol', { class: 's2-how-list' },
       card('flag', '보스 토벌', '방송을 시작하고 30분 뒤부터 30분마다 보스가 나와요(2시간 방송이면 3번).', '대표 몬스터로 참전해 이기면 숲의 일부가 우리 땅, 지면 땅이 줄어요(하루 첫 실패만). 사람이 적으면 버프를 받아요. 아무도 못 싸운 보스는 그냥 지나가요. 그날 첫 승리는 땅이 4배, 둘째는 2배예요.'),
       card('swords', '영지전', '다른 방송과 냥을 걸고 겨뤄요(가위바위보 · 하나빼기 · 몬스터 대전).', '이기면 진 방송 땅의 10%(+판돈 1만 냥마다 5%, 최대 25%)가 우리 식민지가 돼요.', '방송 중에는 1시간마다 우리 방 대표팀 5마리가 다른 방 대표팀과 저절로 겨뤄요(자동 영지전). 이기면 식민지가 생기고, 져도 땅을 잃지 않아요.'),
-      card('map', '식민지와 독립', '식민지는 이긴 DJ 색 위에 원래 주인 색 줄무늬로 칠해요.', '진 DJ가 나중에 그 DJ를 이기면 식민지를 모두 되찾아요. 기지 1%는 식민지가 되지 않아요.'),
+      card('map', '식민지와 독립', '식민지는 이긴 DJ 색으로 칠해요. 지도에서 땅을 누르면 누구 땅인지, 원래 누구 땅이었는지 보여요.', '진 DJ가 나중에 그 DJ를 이기면 식민지를 모두 되찾아요. 기지 1%는 식민지가 되지 않아요.'),
       card('trophy', '1등 상', '12월 31일에 땅이 가장 넓은 DJ에게 먼치킨 한 달 무료 이용권과 상금 486스푼을 드려요.')),
     h('div', { class: 's2-cmds' },
       h('h3', null, '청취자는 방송 채팅에서'),

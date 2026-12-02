@@ -146,8 +146,15 @@ p, li, figcaption, small, .note { text-wrap: pretty; }
 .s2-label.is-tight small { display: none; }
 .s2-label.flash { animation: flash 1.4s ease; }
 @keyframes flash { 0%, 100% { scale: 1; } 30% { scale: 1.35; } 60% { scale: 1.1; } }
-.s2-col { position: absolute; transform: translate(-50%, -50%); font-size: max(12px, 1.2cqi); font-weight: 700; line-height: 1.25; color: #3a2f22; background: rgba(247, 240, 222, .86); border-radius: 6px; padding: 1px 6px; white-space: nowrap; }
-.s2-col.is-hidden { visibility: hidden; }
+/* 누른 땅 주인 말풍선(2026-12-02 — 식민지 이름표 대신, 4초 뒤 사라짐): 누른 자리 위(맨 위쪽이면 아래)에 · 왼쪽 점 = 그 DJ 색 */
+.s2-who { position: absolute; z-index: 1; translate: -50% calc(-100% - 12px); display: grid; gap: 1px; padding: 6px 11px 6px 24px; border-radius: 10px; border: 1px solid rgba(58, 47, 34, .35);
+  background: rgba(250, 245, 230, .97); color: #2b231a; box-shadow: 0 6px 16px rgba(0, 0, 0, .28); white-space: nowrap; pointer-events: none; }
+.s2-who[hidden] { display: none; }
+.s2-who.is-below { translate: -50% 12px; }
+.s2-who::before { content: ''; position: absolute; left: 9px; top: 50%; width: 9px; height: 9px; margin-top: -4.5px; border-radius: 50%; background: var(--dj, #8a8a8a); box-shadow: 0 0 0 1px rgba(0, 0, 0, .25); }
+.s2-who b { font-size: 14px; font-weight: 900; letter-spacing: -.02em; }
+.s2-who small { font-size: 12px; font-weight: 700; color: #6b5a44; }
+.s2-who small:empty { display: none; }
 .s2-map-overlay { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; padding: 16px; pointer-events: none; }
 .s2-map-overlay-in { max-width: 420px; display: grid; gap: 6px; text-align: center; padding: 20px 24px; border: 1px solid var(--rare-line); border-radius: var(--r-md); background: rgba(17, 19, 21, .96); color: var(--text); box-shadow: 0 12px 30px rgba(0, 0, 0, .35); }
 .s2-map-overlay-in b { font-size: clamp(17px, 2.4vw, 26px); font-weight: 900; letter-spacing: -.04em; }
@@ -184,7 +191,8 @@ html.s2-big-on, html.s2-big-on body { overflow: hidden; }
 .s2-legend i, .s2-dot { display: inline-block; width: 13px; height: 13px; border-radius: 4px; border: 1px solid rgba(0, 0, 0, .18); flex: none; }
 .lg-wild { background: rgb(206, 213, 170); }
 .lg-dj { background: rgba(227, 73, 72, .55); }
-.lg-col { background: repeating-linear-gradient(135deg, rgba(31, 138, 46, .6) 0 3px, rgba(227, 73, 72, .6) 3px 7px); }
+.lg-col { background: radial-gradient(circle at 62% 58%, rgba(31, 138, 46, .8) 0 3.5px, rgba(227, 73, 72, .55) 4px); }
+.lg-tap { background: rgba(250, 245, 230, .97); border-color: rgba(58, 47, 34, .45); border-radius: 50%; }
 .lg-cap { background: linear-gradient(transparent 35%, rgba(227, 73, 72, .9) 35%); border-radius: 2px; }
 .s2-head-a, .s2-head-b { display: grid; gap: 3px; min-width: 0; }
 @media (min-width: 900px) {
@@ -194,7 +202,7 @@ html.s2-big-on, html.s2-big-on body { overflow: hidden; }
   .s2-head-b { justify-items: end; text-align: right; }
   .s2-title { font-size: 44px; }
   .s2-map-wrap, .s2-under { width: clamp(min(720px, 100%), calc((100svh - var(--head-h) - 170px) * 1.6), 100%); }
-  .s2-map-scroll { overflow: hidden; cursor: auto; }
+  .s2-map-scroll { overflow: hidden; cursor: pointer; }
   .s2-map-stage { width: 100%; }
   .s2-pan-hint { display: none; }
   .s2-big-open { display: none; }

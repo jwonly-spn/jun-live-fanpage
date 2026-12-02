@@ -109,6 +109,45 @@ test('지도 색: 처음 16색은 모두 다르고 파랑 계열이 없다 · �
   assert.deepEqual(mc.paletteColor(40), mc.paletteColor(40));
 });
 
+test('지도 색 겹침(2026-12-02 다미 #1baf7a · 벼리 #29ae7c 가 구별이 안 됨): 먼저 들어온 방은 제 색, 늦게 온 비슷한 색은 앞 방들과 먼 색으로 · 늘 같은 결과', () => {
+  const w = 12, h = 8, owner = Array(w * h).fill(-1);
+  [[2, 0], [0, 1], [1, 2], [4, 3], [6, 4], [3, 5]].forEach(([id, row]) => { for (let x = 0; x < 3; x++) owner[row * w + x] = id; });
+  const djs = [{ id: 2, color: '#008300' }, { id: 1, color: '#eda100' }, { id: 0, color: '#e34948' }, { id: 4, color: '#1baf7a' }, { id: 3, color: '#6250d6' }, { id: 6, color: '#29ae7c' }].map((d) => ({ ...d, name: 'DJ' + d.id }));
+  const m = mc.parseMap({ grid: { w, h }, owner: mc.encodeRle(owner), djs });
+  const by = (id) => m.djs.find((d) => d.key === String(id)).rgb;
+  assert.ok(mc.colorGap([0x1b, 0xaf, 0x7a], [0x29, 0xae, 0x7c]) < 5, '서버 색 둘은 거의 같다');
+  assert.deepEqual(by(4), [0x1b, 0xaf, 0x7a], '먼저 들어온 방(4)은 제 색');
+  for (const id of [0, 1, 2, 3]) assert.deepEqual(by(id), mc.djColor(djs.find((d) => d.id === id).color, id), `${id} 는 제 색(파랑이면 예전처럼 바꾼 색)`);
+  for (const a of m.djs) for (const b of m.djs) if (a !== b) assert.ok(mc.colorGap(a.rgb, b.rgb) >= mc.COLOR_GAP_MIN, `${a.key}·${b.key} 색이 너무 비슷하다`);
+  assert.equal(mc.isBlueish(by(6)), false, '바꾼 색도 파랑이 아니다');
+  assert.deepEqual(mc.parseMap({ grid: { w, h }, owner: mc.encodeRle(owner), djs }).djs.map((d) => d.rgb), m.djs.map((d) => d.rgb), '같은 지도면 같은 색');
+  // 많아도(40개) 멈추지 않고 모두 색이 있다
+  const many = Array.from({ length: 40 }, (_, i) => ({ id: i, name: 'D' + i, color: '#1baf7a' }));
+  const mm = mc.parseMap({ grid: { w: 40, h: 8 }, owner: mc.encodeRle(Array.from({ length: 320 }, (_, i) => (i < 40 ? i : -1))), djs: many });
+  assert.equal(mm.djs.filter((d) => Array.isArray(d.rgb) && d.rgb.length === 3).length, 40);
+});
+
+test('식민지(2026-12-02 사용자 "식민지 표시 때문에 너무 거슬려 · 색깔로만"): 지금 가진 DJ 색 하나로만 칠한다(원래 주인 줄무늬 없음) · 이름표는 DJ 마다 한 번', () => {
+  const w = 30, h = 12, N = w * h, owner = Array(N).fill(-1), col = Array(N).fill(-1);
+  const box = (x0, y0, x1, y1, v, c = -1) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { owner[y * w + x] = v; col[y * w + x] = c; } };
+  box(0, 0, 8, 6, 1); // 1 의 본 땅(기지 0번 칸)
+  box(20, 0, 30, 12, 2); // 2 의 본 땅
+  box(21, 2, 30, 7, 1, 2); // 2 땅 안에 1 의 식민지 45칸
+  const m = mc.parseMap({ grid: { w, h }, owner: mc.encodeRle(owner), col: mc.encodeRle(col), djs: [{ id: 1, name: '먼치', color: '#e34948', cap: 0 }, { id: 2, name: '나비', color: '#008300', cap: 29 }] });
+  assert.deepEqual(mc.labelsOf(m).map((l) => l.name), ['먼치', '나비'], '떨어진 식민지에 이름을 또 달지 않는다');
+  assert.equal(m.djs[m.col[4 * w + 24]].name, '나비', '누르면 "원래 나비 땅" 을 알 수 있게 원래 주인은 그대로 읽어 둔다');
+  // 그리기: 식민지 칸은 지금 가진 DJ 색 하나(줄무늬 없음) — 물감 층에 원래 주인 색이 섞이지 않는다
+  const F = mc.fieldsOf(m);
+  assert.equal(F.col, undefined, '식민지 줄무늬 몫을 만들지 않는다');
+  const S = 4, CW = w * S, CH = h * S, o = new Uint8ClampedArray(CW * CH * 4);
+  mc.renderOverlay(o, { w, h, S, CW, CH, tex: new Float32Array(CW * CH).fill(0.5) }, F);
+  const red = m.djs[0].rgb;
+  for (let py = 3 * S; py < 6 * S; py++) for (let px = 24 * S; px < 26 * S; px++) {
+    const q = (py * CW + px) * 4;
+    assert.deepEqual([o[q], o[q + 1], o[q + 2]], red, `식민지 한가운데(${px},${py})는 먼치 색 그대로`);
+  }
+});
+
 test('그리기: 컴퓨터 그림(renderMap)은 모든 칸을 칠하고, 그림 지도 물감 층(renderOverlay)은 DJ 땅만 칠한다(숲 한가운데·바다는 투명)', () => {
   mc.setDefaultLand(land);
   const j = simulate({ djs: 3, day: 6, land: land.land }), m = mc.parseMap(j), F = mc.fieldsOf(m);

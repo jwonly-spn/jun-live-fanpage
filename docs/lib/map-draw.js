@@ -1,12 +1,14 @@
 // 영토 지도 그리기(화면 — 캔버스 두 장 + 이름표). 계산은 lib/map-core.js(DOM 없음).
 //  · 지도가 바뀌면 경계가 물감 번지듯 움직인다: 빠른 기기는 옛 경계 → 새 경계를 0.9초 동안 섞어 그리고(mixFields),
 //    한 장 그리기가 오래 걸리는 기기(휴대폰 등)는 새 지도를 뒤 캔버스에 한 번 그려 1.2초 동안 겹쳐 바꾼다. 움직임 줄이기를 켠 기기는 바로 바꾼다.
-//  · 이름표(DJ 이름·%·어제보다)와 식민지 글("○○ 땅 · △△ 지배 중")은 HTML 글자(캔버스 위) — 위치는 지도 비율(%), 크기는 지도 너비(cqi).
+//  · 이름표(DJ 이름 — DJ 마다 한 번)는 HTML 글자(캔버스 위) — 위치는 지도 비율(%), 크기는 지도 너비(cqi).
+//    예전 식민지 글("○○ 땅 · △△ 지배 중")·줄무늬는 휴대폰에서 지도를 가려 없앴다(2026-12-02 사용자 "너무 거슬려") — 식민지는 지금 가진 DJ 색으로만.
+//    떨어진 땅마다 이름을 다는 것도 해 봤으나 이름이 여러 번 나와 지저분해(사용자 "너무 지저분한 거 같은데 다른 방법 없어?") 땅을 누르면 말풍선(showWho)으로.
 //  · 위치·크기는 CSSOM(el.style.left 등)으로만 바꾼다(HTML style 속성 아님 — 보안 규칙 그대로).
 //  · 바탕(2026-11-15 Codex 대륙 그림): docs/s2/continent.webp 를 깔고, DJ 땅만 물감 층(renderOverlay — 120×75 격자를 8배로 그린 투명 층)을 늘려 덧칠한다.
 //    물감은 docs/s2/land.png(땅 = 불투명)로 잘라 바다·호수·강 위로 넘치지 않는다. 그림을 못 받으면 예전처럼 컴퓨터가 그린 대륙·산·나무(renderMap).
 import { h } from './dom.js';
-import { terrain, paperTexture, fieldsOf, mixFields, renderMap, renderOverlay, labelsOf, coloniesOf, colonyText, capOf, cssColor, landFromGrid, setDefaultLand } from './map-core.js';
+import { terrain, paperTexture, fieldsOf, mixFields, renderMap, renderOverlay, labelsOf, capOf, cssColor, WILD, landFromGrid, setDefaultLand } from './map-core.js';
 
 const reduceMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const landKey = (land) => { let s = land.length; for (let i = 0; i < land.length; i++) if (land[i]) s = (Math.imul(s, 31) + i) | 0; return s; };
@@ -35,13 +37,15 @@ export class MapStage {
     this.canvases = [0, 1].map((n) => h('canvas', { class: 's2-canvas' + (n === 0 ? ' is-front' : ''), role: n === 0 ? 'img' : null, 'aria-hidden': n === 0 ? null : 'true' }));
     this.front = 0;
     this.labelBox = h('div', { class: 's2-labels', 'aria-hidden': 'true' });
-    host.append(...this.canvases, this.labelBox);
+    // 누른 땅 주인 말풍선(showWho)
+    this.who = h('div', { class: 's2-who', role: 'status', 'aria-live': 'polite', hidden: true }, h('b'), h('small'));
+    host.append(...this.canvases, this.labelBox, this.who);
     this.geo = null; this.geoKey = null; this.F = null; this.map = null; this.lastMs = 0; this.busy = null;
     this.ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => this.#declutter()) : null;
     this.ro?.observe(host);
   }
   get canvas() { return this.canvases[this.front]; }
-  destroy() { this.ro?.disconnect(); this.busy = null; }
+  destroy() { this.ro?.disconnect(); this.busy = null; clearTimeout(this.whoTimer); }
 
   // 땅 모양이 바뀔 때만 다시(산·나무·물결 자리, 종이 결)
   #ensureGeo(map) {
@@ -163,9 +167,9 @@ export class MapStage {
     cx.fillStyle = 'rgba(52,40,28,.85)'; cx.fillRect(x - q, y + hgt / 2 - 6 * k8, 2 * q, 6 * k8); cx.restore();
   }
 
-  // 이름표: DJ(땅 넓을수록 큰 글씨) + 식민지 글
+  // 이름표: DJ(땅 넓을수록 큰 글씨) — DJ 마다 한 번(떨어진 식민지에는 이름을 달지 않는다 — 누르면 showWho)
   #labels(map) {
-    const L = labelsOf(map), C = coloniesOf(map), box = this.labelBox, old = new Map([...box.querySelectorAll('.s2-label')].map((e) => [e.dataset.key, e]));
+    const L = labelsOf(map), box = this.labelBox, old = new Map([...box.querySelectorAll('.s2-label')].map((e) => [e.dataset.key, e]));
     const keep = new Set();
     for (const l of L) {
       let el = old.get(l.key);
@@ -174,22 +178,16 @@ export class MapStage {
       keep.add(l.key);
       el.querySelector('b').textContent = l.name;
       el.style.left = `${(l.x * 100).toFixed(2)}%`; el.style.top = `${(l.y * 100).toFixed(2)}%`;
-      el.style.fontSize = `max(12px, ${Math.min(3.1, 1.6 + Math.sqrt(l.cells) * 0.045).toFixed(2)}cqi)`;
+      // 휴대폰에서도 14px 이상(2026-12-02 — 떨어진 땅 이름 12px 보다 또렷하게, 어디가 본 땅인지 보이게)
+      el.style.fontSize = `max(14px, ${Math.min(3.1, 1.6 + Math.sqrt(l.cells) * 0.045).toFixed(2)}cqi)`;
       el.dataset.cells = String(l.cells);
     }
     for (const [k, el] of old) if (!keep.has(k)) el.remove();
-    box.querySelectorAll('.s2-col').forEach((e) => e.remove());
-    for (const c of C) {
-      const el = h('div', { class: 's2-col' }, colonyText(c));
-      el.style.left = `${(c.x * 100).toFixed(2)}%`; el.style.top = `${(c.y * 100).toFixed(2)}%`;
-      box.append(el);
-    }
     requestAnimationFrame(() => this.#declutter());
     // 이름표가 새 자리로 옮겨 가는 동안(0.6초 — styles.css)엔 자리가 덜 정해져 있어 끝난 뒤 한 번 더
     clearTimeout(this.again); this.again = setTimeout(() => this.#declutter(), 700);
   }
   // 이름표가 겹치면 비킨다: DJ 이름(넓은 땅 먼저)을 위·아래로 조금 옮긴다(12/1 부터 이름표에 % 줄이 없다 — is-tight 는 예전 모양용).
-  //  식민지 글은 DJ 이름 다음 — 위·아래·옆으로 옮겨 보고 자리가 없으면 숨긴다(줄무늬와 땅 순위에는 그대로 보인다).
   #declutter() {
     const box = this.labelBox, W = box.clientWidth, H = box.clientHeight;
     if (!W || !H) return;
@@ -210,11 +208,25 @@ export class MapStage {
       el.classList.add('is-tight');
       if (!place(el, moves)) { el.style.translate = ''; const b = el.getBoundingClientRect(); placed.push({ l: b.left - hostR.left, r: b.right - hostR.left, t: b.top - hostR.top, b: b.bottom - hostR.top }); }
     }
-    for (const el of box.querySelectorAll('.s2-col')) {
-      el.classList.remove('is-hidden');
-      const ok = place(el, (b) => [[0, 0], [0, b.height * 1.2], [0, -b.height * 1.2], [b.width * 0.35, 0], [-b.width * 0.35, 0], [0, b.height * 2.4], [0, -b.height * 2.4]]);
-      if (!ok) el.classList.add('is-hidden');
-    }
+  }
+  // 누른 자리의 주인(2026-12-02 — 식민지 이름표 대신): 화면 좌표 → 지도 칸 → 말풍선 "○○ 땅"(식민지면 "식민지 · 원래 △△ 땅", 숲이면 "숲") 4초.
+  //  바다·지도 밖이면 말풍선을 닫고 false. 위쪽 가장자리면 말풍선을 아래로(is-below).
+  showWho(clientX, clientY) {
+    const map = this.map, el = this.who, r = this.host.getBoundingClientRect();
+    if (!map || !r.width || !r.height) return false;
+    const fx = (clientX - r.left) / r.width, fy = (clientY - r.top) / r.height;
+    const i = fx >= 0 && fy >= 0 && fx < 1 && fy < 1 ? Math.floor(fy * map.h) * map.w + Math.floor(fx * map.w) : -1, o = i >= 0 ? map.owner[i] : -2;
+    clearTimeout(this.whoTimer);
+    if (o < 0 && o !== WILD) { el.hidden = true; return false; }
+    const dj = o >= 0 ? map.djs[o] : null, from = dj && map.col[i] >= 0 ? map.djs[map.col[i]] : null;
+    el.querySelector('b').textContent = dj ? `${dj.name} 땅` : '숲';
+    el.querySelector('small').textContent = from ? `식민지 · 원래 ${from.name} 땅` : dj ? '' : '아무도 없는 땅';
+    el.style.setProperty('--dj', dj ? cssColor(dj.rgb) : 'rgb(150, 160, 120)');
+    el.style.left = `${(fx * 100).toFixed(2)}%`; el.style.top = `${(fy * 100).toFixed(2)}%`;
+    el.classList.toggle('is-below', fy < 0.2);
+    el.hidden = false;
+    this.whoTimer = setTimeout(() => { el.hidden = true; }, 4000);
+    return true;
   }
   // 그 DJ 이름표로(휴대폰에서 옆으로 밀어 보는 지도 — 가운데로) + 잠깐 반짝
   focus(key) {
