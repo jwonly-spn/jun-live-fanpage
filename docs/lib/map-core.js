@@ -595,8 +595,10 @@ export function axisOf(map, k, at) {
   for (let i = 0; i < n; i++) { const v = (xs[i] - mx) * ux + (ys[i] - my) * uy; if (v < lo) lo = v; if (v > hi) hi = v; }
   // 길쭉한 땅만 기울인다(긴 쪽 ÷ 짧은 쪽 퍼짐이 2배 넘을 때) · 20도까지 · 6도 아래는 가로
   const tr = sxx + syy, det = sxx * syy - sxy * sxy, l1 = tr / 2 + Math.sqrt(Math.max(0, (tr * tr) / 4 - det)), l2 = tr - l1;
-  let angle = (t * 180) / Math.PI; angle = Math.max(-20, Math.min(20, angle)); if (Math.abs(angle) < 6 || l1 < 2 * Math.max(l2, 1e-6)) angle = 0;
-  return { angle: Math.round(angle), span: n > 1 ? hi - lo + 1 : 1 };
+  // raw: 땅에 안 들어갈 때 더 기울여 볼 각도(40도까지 — 휴대폰처럼 작은 화면에서 길쭉한 땅)
+  const deg = (t * 180) / Math.PI, flat = Math.abs(deg) < 6 || l1 < 2 * Math.max(l2, 1e-6);
+  const angle = flat ? 0 : Math.max(-20, Math.min(20, deg)), raw = Math.abs(deg) < 6 ? 0 : Math.max(-40, Math.min(40, deg));
+  return { angle: Math.round(angle), raw: Math.round(raw), span: n > 1 ? hi - lo + 1 : 1 };
 }
 // DJ 이름표: 땅이 있는 DJ 만 — {k, key, name, x, y(0~1 비율), cells, pct, colPct, ruledPct, dayDelta, cap}
 export function labelsOf(map) {
@@ -626,8 +628,8 @@ export function labelsOf(map) {
       }
     }
     // 이름 방향·길이(2026-12-02): 이름 자리가 있는 땅 덩어리의 긴 쪽 방향(±28도까지 기울임, 6도 아래는 가로) · 그 방향 길이(칸)
-    const { angle, span } = axisOf(map, k, bi);
-    out.push({ k, key: d.key, name: d.name, x: lx / w, y: Math.max(0.04, ly / h), cells: d.cells, pct: d.pct, colPct: d.colPct, ruledPct: d.ruledPct, dayDelta: d.dayDelta, cap, angle, span });
+    const { angle, raw, span } = axisOf(map, k, bi);
+    out.push({ k, key: d.key, name: d.name, x: lx / w, y: Math.max(0.04, ly / h), cells: d.cells, pct: d.pct, colPct: d.colPct, ruledPct: d.ruledPct, dayDelta: d.dayDelta, cap, angle, raw, span });
   });
   return out;
 }

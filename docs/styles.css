@@ -146,6 +146,24 @@ p, li, figcaption, small, .note { text-wrap: pretty; }
 .s2-label.down small { color: #9a3a2a; }
 .s2-label.is-tight small { display: none; }
 .s2-label.flash { animation: flash 1.4s ease; }
+/* 땅 안에 이름이 안 들어가는 작은 땅: 성 바로 밑 이름 깃발(그 DJ 색) — 2026-12-02 */
+.s2-label.is-banner { transform: translate(-50%, 0); text-shadow: none; }
+.s2-label.is-banner b { font-family: var(--map-font); font-size: 12px; font-weight: 800; letter-spacing: .04em; margin-right: 0; color: var(--ink, #3a2a1a); background: rgba(250, 244, 226, .93); padding: 0 6px 1px; border-radius: 2px;
+  border-bottom: 2px solid var(--ink, #3a2a1a); box-shadow: 0 1px 3px rgba(40, 28, 16, .35); }
+/* 지도 효과(2026-12-02 사용자 "바다가 일렁이건"): 바다 반짝임 두 겹 — 바다 모양(land.png 를 뺀 곳)으로 잘라 땅 위로 안 넘친다 · 구름 그림자 — 땅·바다 위를 천천히 지나간다.
+   움직이는 것은 안쪽 <i> 의 transform 뿐(그리기 부담 적음) · 움직임 줄이기면 멈춘 채 그대로 */
+.s2-fx { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.s2-fx > i { position: absolute; inset: -12%; will-change: transform; }
+.s2-fx-sea { -webkit-mask: linear-gradient(#000 0 0), url("/s2/land.png") 0 0 / 100% 100% no-repeat; -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0), url("/s2/land.png") 0 0 / 100% 100% no-repeat; mask-composite: exclude; }
+.s2-fx-sea > i:nth-child(1) { mix-blend-mode: soft-light; opacity: .55; animation: fx-sea-a 16s ease-in-out infinite alternate;
+  background: repeating-linear-gradient(-14deg, transparent 0 3.2cqi, rgba(255, 255, 255, .55) 4.4cqi, transparent 5.8cqi 9.5cqi), repeating-linear-gradient(-9deg, transparent 0 5cqi, rgba(255, 255, 255, .35) 6.6cqi, transparent 8.4cqi 13.7cqi); }
+.s2-fx-sea > i:nth-child(2) { mix-blend-mode: screen; opacity: .22; animation: fx-sea-b 9s ease-in-out infinite alternate;
+  background: radial-gradient(ellipse .9cqi .22cqi at 23% 37%, #fff, transparent 75%) 0 0 / 6.7cqi 4.3cqi, radial-gradient(ellipse .7cqi .18cqi at 71% 64%, #fff, transparent 75%) 0 0 / 9.1cqi 5.9cqi, radial-gradient(ellipse 1.1cqi .25cqi at 46% 12%, #eaf8ff, transparent 75%) 0 0 / 12.3cqi 7.7cqi; }
+@keyframes fx-sea-a { from { transform: translate3d(-3cqi, -1cqi, 0); } to { transform: translate3d(3cqi, 1cqi, 0); } }
+@keyframes fx-sea-b { 0% { transform: translate3d(0, 0, 0); opacity: .1; } 50% { opacity: .3; } 100% { transform: translate3d(-2.4cqi, .6cqi, 0); opacity: .12; } }
+.s2-fx-cloud > i { inset: -40% -60%; mix-blend-mode: multiply; opacity: .55; animation: fx-cloud 70s linear infinite;
+  background: radial-gradient(ellipse 14cqi 7cqi at 18% 30%, rgba(60, 50, 40, .22), transparent 70%), radial-gradient(ellipse 18cqi 8cqi at 52% 64%, rgba(60, 50, 40, .18), transparent 70%), radial-gradient(ellipse 11cqi 5cqi at 80% 22%, rgba(60, 50, 40, .2), transparent 70%); }
+@keyframes fx-cloud { from { transform: translate3d(-22%, 0, 0); } to { transform: translate3d(22%, 0, 0); } }
 @keyframes flash { 0%, 100% { scale: 1; } 30% { scale: 1.35; } 60% { scale: 1.1; } }
 /* 누른 땅 주인 말풍선(2026-12-02 — 식민지 이름표 대신, 4초 뒤 사라짐): 누른 자리 위(맨 위쪽이면 아래)에 · 왼쪽 점 = 그 DJ 색 */
 .s2-who { position: absolute; z-index: 1; translate: -50% calc(-100% - 12px); display: grid; gap: 1px; padding: 6px 11px 6px 24px; border-radius: 10px; border: 1px solid rgba(58, 47, 34, .35);
@@ -563,7 +581,7 @@ html::after { content: ""; position: fixed; inset: 0; z-index: 0; pointer-events
 
 @media (prefers-reduced-motion: reduce) {
   body::before, body::after, .s2-map-frame::before, .s2-title, .sec-title,
-  .s2-rank > li:nth-child(-n+3):not(.is-wild) .s2-rank-row::after, .s2-mrank-row.is-top::after, .s2-boss-dot.is-fight, .s2-feed > li:first-child:not(.is-empty)::before { animation: none; }
+  .s2-rank > li:nth-child(-n+3):not(.is-wild) .s2-rank-row::after, .s2-mrank-row.is-top::after, .s2-boss-dot.is-fight, .s2-feed > li:first-child:not(.is-empty)::before, .s2-fx > i { animation: none; }
   .s2-title { background-position: 100% 0; }
 }
 

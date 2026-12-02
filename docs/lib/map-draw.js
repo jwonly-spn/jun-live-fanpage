@@ -44,7 +44,9 @@ export class MapStage {
     this.labelBox = h('div', { class: 's2-labels', 'aria-hidden': 'true' });
     // 누른 땅 주인 말풍선(showWho)
     this.who = h('div', { class: 's2-who', role: 'status', 'aria-live': 'polite', hidden: true }, h('b'), h('small'));
-    host.append(...this.canvases, this.labelBox, this.who);
+    // 지도 효과(2026-12-02 사용자 "바다가 일렁이건"): 바다 반짝임 두 겹(바다 모양으로 잘림 — styles.css) · 구름 그림자 · 움직임 줄이기면 멈춤
+    this.fx = art ? [h('div', { class: 's2-fx s2-fx-sea', 'aria-hidden': 'true' }, h('i'), h('i')), h('div', { class: 's2-fx s2-fx-cloud', 'aria-hidden': 'true' }, h('i'))] : [];
+    host.append(...this.canvases, ...this.fx, this.labelBox, this.who);
     this.geo = null; this.geoKey = null; this.F = null; this.map = null; this.lastMs = 0; this.busy = null;
     this.ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => this.#declutter()) : null;
     this.ro?.observe(host);
@@ -223,56 +225,77 @@ export class MapStage {
       // 이름 글자색 = 그 DJ 색을 먹처럼 어둡게(옛 지도처럼 나라 이름을 그 나라 잉크로 — 2026-12-02)
       const rgb = map.djs[l.k]?.rgb; if (rgb) el.style.setProperty('--ink', cssColor(rgb.map((v) => Math.round(v * 0.42)))); else el.style.removeProperty('--ink');
       el.style.left = `${(l.x * 100).toFixed(2)}%`; el.style.top = `${(l.y * 100).toFixed(2)}%`;
-      // 휴대폰에서도 14px 이상(2026-12-02 — 떨어진 땅 이름 12px 보다 또렷하게, 어디가 본 땅인지 보이게)
       // 지도 글씨(2026-12-02): 땅 덩어리 긴 쪽을 따라 기울이고, 그 길이의 약 60% 를 차지하게 글자 사이를 벌린다(옛 지도·전략 게임 지도처럼)
       const n = Math.max(1, [...l.name].length), Wt = (Math.max(0, l.span) * 0.6 / map.w) * 100;
       const f = Math.max(1.8, Math.min(3.6, Wt / (n + (n - 1) * 0.3))), ls = n > 1 ? Math.max(0.1, Math.min(0.42, (Wt / f - n) / (n - 1))) : 0.1;
-      el.dataset.f = f.toFixed(2); el.dataset.min = String(l.span < 14 ? 12 : 15); el.dataset.k = String(l.k); // 작은 땅(긴 쪽 14칸 아래)은 휴대폰에서 12px 까지
-      el.style.fontSize = `max(${el.dataset.min}px, ${el.dataset.f}cqi)`;
-      el.style.setProperty('--ls', `${ls.toFixed(2)}em`); el.style.setProperty('--rot', `${l.angle || 0}deg`);
+      el.dataset.f = f.toFixed(2); el.dataset.k = String(l.k); el.dataset.rot = String(l.angle || 0); el.dataset.raw = String(l.raw || 0);
+      el.style.fontSize = `max(12px, ${el.dataset.f}cqi)`;
+      el.dataset.ls = `${ls.toFixed(2)}em`; el.style.setProperty('--ls', el.dataset.ls); el.style.setProperty('--rot', `${l.angle || 0}deg`);
       el.dataset.cells = String(l.cells);
     }
     for (const [k, el] of old) if (!keep.has(k)) el.remove();
+    // 이름 자리 후보: DJ 마다 자기 땅 칸을 가장자리에서 먼 순으로 — #declutter 가 글자 전체가 들어가는 첫 자리를 고른다
+    const { w, h: gh, owner } = map, nb4 = (i, cb) => { const x = i % w; if (x > 0) cb(i - 1); if (x < w - 1) cb(i + 1); if (i >= w) cb(i - w); if (i < w * (gh - 1)) cb(i + w); };
+    this.cands = new Map(); this.caps = map.djs.map((d, k) => capOf(map, k));
+    for (const l of L) {
+      const k = l.k, dist = new Int16Array(w * gh).fill(-1), q = [];
+      for (let i = 0; i < w * gh; i++) if (owner[i] !== k) { dist[i] = 0; q.push(i); }
+      for (let hd = 0; hd < q.length; hd++) { const c = q[hd]; nb4(c, (n) => { if (dist[n] < 0) { dist[n] = dist[c] + 1; q.push(n); } }); }
+      const lx = l.x * w, ly = l.y * gh, list = [], d2 = (i) => ((i % w) + 0.5 - lx) ** 2 + (((i / w) | 0) + 0.5 - ly) ** 2;
+      for (let i = 0; i < w * gh; i++) if (owner[i] === k) list.push(i);
+      list.sort((a, b) => dist[b] - dist[a] || d2(a) - d2(b));
+      this.cands.set(l.key, list.slice(0, 160));
+    }
     requestAnimationFrame(() => this.#declutter());
     // 이름표가 새 자리로 옮겨 가는 동안(0.6초 — styles.css)엔 자리가 덜 정해져 있어 끝난 뒤 한 번 더
     clearTimeout(this.again); this.again = setTimeout(() => this.#declutter(), 700);
   }
-  // 이름표가 겹치면 비킨다(2026-12-02): 자기 땅 안에서만 위·아래·옆으로 조금 · 안 되면 글씨를 줄인다.
+  // 이름 자리(2026-12-02 사용자 "영토 안에 이름이 들어가 있어야지"): 글자 전체(기운 네모의 21점)가 자기 땅 위 · 성·다른 이름과 안 겹치는 자리와 크기를 찾는다.
+  //  큰 글씨 → 작은 글씨(12px 까지 · 크기마다 글자 사이를 좁혀 한 번 더), 땅 방향(20도) → 더 기울임(40도) → 반 → 가로 차례. 어디에도 안 들어가는 작은 땅은 성 바로 밑에 그 DJ 색 이름 깃발(is-banner).
   #declutter() {
     const box = this.labelBox, W = box.clientWidth, H = box.clientHeight, view = this.view;
-    if (!W || !H) return;
-    const hostR = box.getBoundingClientRect(), placed = [];
-    // 성(그림)도 피한다 — 이름이 커서 성을 가리지 않게(크기는 #castle 과 같은 셈: u = 1.55 × 칸/8)
-    if (view && this.geo) {
-      const cw = W / view.w, u = 1.55 * (cw / 8);
-      view.djs.forEach((d, k) => { const c = capOf(view, k); if (c === null) return; const x = ((c % view.w) + 0.5) * cw, y = (((c / view.w) | 0) + 0.5) * (H / view.h); placed.push({ l: x - 9.5 * u, r: x + 9.5 * u, t: y - 23 * u, b: y + 7 * u }); });
-    }
-    // 이름끼리 6px 넘게 떨어지게(붙으면 "벼리도하" 처럼 한 낱말로 읽힌다 — 2026-12-02)
-    const G = 6, hit = (r) => placed.some((p) => r.l < p.r + G && r.r > p.l - G && r.t < p.b + G && r.b > p.t - G);
-    // 옮긴 이름 한가운데가 자기 땅(지방째로 본 지도) 위인가 — 비키다가 남의 땅으로 밀려나지 않게
-    const mine = (el, r) => { if (!view) return true; const x = Math.floor(((r.l + r.r) / 2 / W) * view.w), y = Math.floor(((r.t + r.b) / 2 / H) * view.h); return x >= 0 && y >= 0 && x < view.w && y < view.h && view.owner[y * view.w + x] === Number(el.dataset.k); };
-    const size = (el, z) => { el.style.fontSize = `max(${(Number(el.dataset.min) * z).toFixed(1)}px, ${(Number(el.dataset.f) * z).toFixed(2)}cqi)`; };
-    const place = (el, strict) => {
-      el.style.translate = '';
-      const base = el.getBoundingClientRect(), bh = base.height;
-      const rect = ([dx, dy]) => ({ l: base.left - hostR.left + dx, r: base.right - hostR.left + dx, t: base.top - hostR.top + dy, b: base.bottom - hostR.top + dy });
-      for (const m of [[0, 0], [0, bh * 0.8], [0, -bh * 0.8], [bh * 1.2, 0], [-bh * 1.2, 0], [0, bh * 1.5], [0, -bh * 1.5]]) {
-        const r = rect(m);
-        if (hit(r) || r.t < 0 || r.b > H || r.l < 0 || r.r > W || (strict && (m[0] || m[1]) && !mine(el, r))) continue;
-        if (m[0] || m[1]) el.style.translate = `${Math.round(m[0])}px ${Math.round(m[1])}px`;
-        placed.push(r); return true;
-      }
-      return false;
+    if (!W || !H || !view) return;
+    const cw = W / view.w, chh = H / view.h, u = 1.55 * (cw / 8), placed = [];
+    // 이름끼리는 5px, 성과는 2px 넘게 떨어지게(작은 화면에서 성 둘레를 넓게 막으면 작은 땅에 이름이 못 들어간다)
+    const hit = (r) => placed.some((p) => { const G = p.castle ? 2 : 5; return r.l < p.r + G && r.r > p.l - G && r.t < p.b + G && r.b > p.t - G; });
+    // 성(그림 — #castle 과 같은 크기 셈)은 미리 놓인 것으로
+    const castle = (c) => ({ x: ((c % view.w) + 0.5) * cw, y: (((c / view.w) | 0) + 0.5) * chh });
+    (this.caps || []).forEach((c) => { if (c === null) return; const { x, y } = castle(c); placed.push({ castle: true, l: x - 8.5 * u, r: x + 8.5 * u, t: y - 17 * u, b: y + 6.5 * u }); });
+    const at = (x, y) => { const gx = Math.floor(x / cw), gy = Math.floor(y / chh); return gx >= 0 && gy >= 0 && gx < view.w && gy < view.h ? view.owner[gy * view.w + gx] : -9; };
+    const fits = (k, x, y, ow, oh, deg) => {
+      const t = (deg * Math.PI) / 180, c = Math.cos(t), sn = Math.sin(t), hw = ow / 2 - 1, hh = oh * 0.42;
+      for (const fu of [-1, -0.66, -0.33, 0, 0.33, 0.66, 1]) for (const fv of [-1, 0, 1]) { const dx = fu * hw, dy = fv * hh; if (at(x + dx * c - dy * sn, y + dx * sn + dy * c) !== k) return null; }
+      const ax = Math.abs(hw * c) + Math.abs(hh * sn) + 1, ay = Math.abs(hw * sn) + Math.abs(hh * c) + 1, r = { l: x - ax, r: x + ax, t: y - ay, b: y + ay };
+      return hit(r) || r.l < 0 || r.t < 0 || r.r > W || r.b > H ? null : r;
     };
-    // 넓은 땅 먼저: 제자리 → 자기 땅 안에서 조금 비키기 → 글씨를 줄여서 다시 → 그래도 안 되면 가장 작은 글씨로 제자리
     const djs = [...box.querySelectorAll('.s2-label')].sort((a, b) => Number(b.dataset.cells) - Number(a.dataset.cells));
     for (const el of djs) {
-      el.classList.remove('is-tight');
-      let ok = false;
-      for (const z of [1, 0.82, 0.68]) { size(el, z); if ((ok = place(el, true))) break; }
-      if (ok) continue;
-      el.classList.add('is-tight'); el.style.translate = '';
-      const b = el.getBoundingClientRect(); placed.push({ l: b.left - hostR.left, r: b.right - hostR.left, t: b.top - hostR.top, b: b.bottom - hostR.top });
+      const k = Number(el.dataset.k), list = this.cands?.get(el.dataset.key) || [], base = (Number(el.dataset.f) / 100) * W, deg0 = Number(el.dataset.rot) || 0, raw = Number(el.dataset.raw) || 0;
+      const degs = [...new Set([deg0, raw, Math.round(raw / 2), 0])];
+      el.classList.remove('is-banner', 'is-tight'); el.style.translate = '';
+      let done = false;
+      const sizes = [...new Set([1, 0.86, 0.74, 0.64, 0.55].map((z) => Math.max(12, Math.round(base * z))))].sort((a, b) => b - a), ls0 = el.dataset.ls; // 읽는 글 12px 이상(사이트 규칙)
+      for (const [px, ls] of sizes.flatMap((px) => [[px, ls0], [px, '0.04em']])) {
+        el.style.fontSize = `${px}px`; el.style.setProperty('--ls', ls); // 안 들어가면 글자 사이를 좁혀서 한 번 더
+        const ow = el.offsetWidth, oh = el.offsetHeight;
+        for (const deg of degs) {
+          for (const i of list) {
+            const x = ((i % view.w) + 0.5) * cw, y = (((i / view.w) | 0) + 0.5) * chh, r = fits(k, x, y, ow, oh, deg);
+            if (!r) continue;
+            el.style.left = `${((x / W) * 100).toFixed(2)}%`; el.style.top = `${((y / H) * 100).toFixed(2)}%`; el.style.setProperty('--rot', `${deg}deg`);
+            placed.push(r); done = true; break;
+          }
+          if (done) break;
+        }
+        if (done) break;
+      }
+      if (done) continue;
+      // 이름 깃발: 성 바로 밑(성이 없으면 땅 한가운데 그대로)
+      const c = this.caps?.[k], hasCap = c !== null && c !== undefined;
+      el.classList.add('is-banner'); el.style.fontSize = ''; el.style.setProperty('--rot', '0deg');
+      if (hasCap) { const p = castle(c); el.style.left = `${((p.x / W) * 100).toFixed(2)}%`; el.style.top = `${(((p.y + 7.5 * u) / H) * 100).toFixed(2)}%`; }
+      const b = el.getBoundingClientRect(), hr = box.getBoundingClientRect();
+      placed.push({ l: b.left - hr.left, r: b.right - hr.left, t: b.top - hr.top, b: b.bottom - hr.top });
     }
   }
   // 누른 자리의 주인(2026-12-02 — 식민지 이름표 대신): 화면 좌표 → 지도 칸 → 말풍선 "○○ 땅"(식민지면 "식민지 · 원래 △△ 땅", 숲이면 "숲") 4초.
