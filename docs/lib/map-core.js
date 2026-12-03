@@ -561,10 +561,13 @@ export function provinceRings(P, w, h) {
   const own = new Map(); for (let p = 0; p < P.n; p++) own.set(String(p), ind((i) => ext[i] === p));
   return [...bordersOf({ N, w, h, reach: { own, wild: null, none: ind((i) => ext[i] === SEA) } }, 1).values()].flat();
 }
-// 지방째로 본 지도(그리기·이름·성·누른 자리 말풍선이 쓴다): owner 만 지방 주인으로 바꾸고 식민지 표시는 없앤다
+// 지방째로 본 지도(그리기·이름·성·누른 자리 말풍선이 쓴다): owner 만 지방 주인으로 바꾼다.
+//  식민지 칸(2026-12-04 사용자 "지도에는 다미 땅에 식민지가 안보이는데" — 10~30칸 식민지가 원래 주인 지방 색에 묻혔다)은 지방째 셈에서 빼고
+//  칸 그대로 이긴 DJ 색으로 둔다(col 도 남겨 깃발·말풍선이 쓴다). 지방 주인은 식민지가 아닌 칸만으로 40%.
 export function provinceView(map, P) {
-  const { N, owner } = map, L = map.djs.length, cnt = new Map(), size = new Int32Array(P.n), out = new Int16Array(N), cells = new Array(L).fill(0);
-  for (let i = 0; i < N; i++) { const p = P.id[i]; if (p < 0 || owner[i] === SEA) continue; size[p]++; if (owner[i] >= 0) { const k = p * L + owner[i]; cnt.set(k, (cnt.get(k) || 0) + 1); } }
+  const { N, owner, col } = map, L = map.djs.length, cnt = new Map(), size = new Int32Array(P.n), out = new Int16Array(N), colOut = new Int16Array(N).fill(-1), cells = new Array(L).fill(0);
+  const isCol = (i) => owner[i] >= 0 && col[i] >= 0;
+  for (let i = 0; i < N; i++) { const p = P.id[i]; if (p < 0 || owner[i] === SEA || isCol(i)) continue; size[p]++; if (owner[i] >= 0) { const k = p * L + owner[i]; cnt.set(k, (cnt.get(k) || 0) + 1); } }
   const win = new Int16Array(P.n).fill(WILD);
   for (let p = 0; p < P.n; p++) { let best = WILD, bv = PROV_TAKE * size[p] - 1e-9; for (let k = 0; k < L; k++) { const v = cnt.get(p * L + k) || 0; if (v >= bv && v > 0 && (best === WILD || v > bv)) { best = k; bv = v; } } win[p] = best; }
   // 땅이 있는 DJ 는 지도에서 사라지지 않게(2026-12-02 벼리 — 50칸이 흩어져 40% 넘는 지방이 없었다):
@@ -576,9 +579,13 @@ export function provinceView(map, P) {
     let bp = -1, bv = 0; for (let p = 0; p < P.n; p++) { const v = cnt.get(p * L + k) || 0; if (v > bv && !capP.has(p)) { bv = v; bp = p; } }
     if (bp >= 0) win[bp] = k;
   });
-  for (let i = 0; i < N; i++) { if (owner[i] === SEA) { out[i] = SEA; continue; } const p = P.id[i]; out[i] = p < 0 ? owner[i] : win[p]; if (out[i] >= 0) cells[out[i]]++; }
+  for (let i = 0; i < N; i++) {
+    if (owner[i] === SEA) { out[i] = SEA; continue; }
+    if (isCol(i)) { out[i] = owner[i]; colOut[i] = col[i]; } else { const p = P.id[i]; out[i] = p < 0 ? owner[i] : win[p]; }
+    if (out[i] >= 0) cells[out[i]]++;
+  }
   const djs = map.djs.map((d, k) => ({ ...d, cells: cells[k] }));
-  return { ...map, owner: out, col: new Int16Array(N).fill(-1), djs, provinces: P };
+  return { ...map, owner: out, col: colOut, djs, provinces: P };
 }
 // ---- 그리기(픽셀) ----
 // geo = {w, h, S, CW, CH, tex, Lb, Mb} · F = fieldsOf/mixFields 결과 · data = ImageData.data(CW×CH×4)
@@ -717,6 +724,16 @@ export function coloniesOf(map, min = 10) {
   return out;
 }
 export const colonyText = (c) => `${c.fromName} 땅 · ${c.rulerName} 지배 중`;
+// 식민지 깃발 자리(2026-12-04 사용자 "이게 대체 어떻게 봐야 식민지로 보이니?" → "응, 깃발로 고쳐"): 식민지 덩어리(min 칸 이상)마다 한가운데 하나.
+//  같은 DJ 깃발끼리 4칸 안이면 큰 덩어리 것만(원래 주인이 달라 나뉜 이웃 조각에 깃발이 둘 꽂히지 않게) → coloniesOf 모양(큰 것부터)
+export function colonyFlags(map, min = 4) {
+  const out = [];
+  for (const c of coloniesOf(map, min).sort((a, b) => b.cells - a.cells)) {
+    if (out.some((f) => f.ruler === c.ruler && ((f.x - c.x) * map.w) ** 2 + ((f.y - c.y) * map.h) ** 2 < 16)) continue;
+    out.push(c);
+  }
+  return out;
+}
 // ---- 글 ----
 export const f1 = (v) => (Math.round((Number(v) || 0) * 10) / 10).toFixed(1);
 export function pctText(v) { return `${f1(v)}%`; }

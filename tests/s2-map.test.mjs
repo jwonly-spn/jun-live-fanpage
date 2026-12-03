@@ -331,6 +331,22 @@ test('새 땅이 생겨도 원래 지방은 그대로(provincesWithGrow): 원래
   assert.equal(P.seeds.length, P.n);
 });
 
+test('식민지는 지방째 칠하기에 묻히지 않는다(2026-12-04 사용자 "지도에는 다미 땅에 식민지가 안보이는데"): 식민지 칸은 칸 그대로 이긴 DJ · 원래 주인도 남고 · 덩어리마다 깃발 하나', () => {
+  const w = 24, h = 14, N = w * h, P = mc.provincesOf(new Uint8Array(N).fill(1), w, h);
+  const owner = Array(N).fill(1), col = Array(N).fill(-1), blob = [];
+  for (let y = 5; y < 8; y++) for (let x = 9; x < 11; x++) blob.push(y * w + x); // 6칸 식민지(2 가 1 한테서 빼앗음)
+  for (const i of blob) { owner[i] = 2; col[i] = 1; }
+  owner[2 * w + 20] = 2; // 2 의 기지(멀리)
+  const m = mc.parseMap({ grid: { w, h }, owner: mc.encodeRle(owner), col: mc.encodeRle(col), djs: [{ id: 1, name: '먼치', color: '#e34948', cap: 0 }, { id: 2, name: '구름빵', color: '#2f6fd0', cap: 2 * w + 20 }] });
+  const v = mc.provinceView(m, P);
+  for (const i of blob) { assert.equal(v.owner[i], 1, `식민지 칸 ${i} 는 이긴 DJ(차례 1)`); assert.equal(v.col[i], 0, '원래 주인 표시가 남는다'); }
+  assert.ok([...v.owner].filter((o) => o === 0).length > N / 2, '원래 주인 땅은 그대로 넓게');
+  const F = mc.colonyFlags(v);
+  assert.equal(F.length, 1); assert.equal(F[0].ruler, 1); assert.equal(F[0].from, 0); assert.equal(F[0].cells, 6);
+  assert.ok(blob.includes(Math.floor(F[0].y * h) * w + Math.floor(F[0].x * w)), '깃발은 식민지 안');
+  // 4칸 아래 부스러기는 깃발 없음 · 같은 DJ 깃발이 4칸 안에 둘이면 큰 것만
+  assert.equal(mc.colonyFlags(v, 7).length, 0);
+});
 test('남은 날(한국 날짜): 시작 전 · 시즌 중 · 마지막 날 · 끝', () => {
   const m = { startsAt: mc.S2_START, endsAt: mc.S2_END };
   const at = (s) => mc.clockText(mc.seasonClock(m, Date.parse(s)));
