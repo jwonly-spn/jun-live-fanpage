@@ -272,7 +272,8 @@ export class MapStage {
   #declutter() {
     const box = this.labelBox, W = box.clientWidth, H = box.clientHeight, view = this.view;
     if (!W || !H || !view) return;
-    const cw = W / view.w, chh = H / view.h, u = 1.55 * (cw / 8), placed = [];
+    // 좁은 지도(휴대폰 — 2026-12-04 사용자 "모바일에 저 이름표 크기 좀 줄이자 너무 크다")는 땅 안 이름도 10px 까지 줄여 넣는다(styles.css 이름 깃발 10px 과 같게)
+    const cw = W / view.w, chh = H / view.h, u = 1.55 * (cw / 8), placed = [], minPx = W <= 640 ? 10 : 12;
     // 이름끼리는 5px, 성과는 2px 넘게 떨어지게(작은 화면에서 성 둘레를 넓게 막으면 작은 땅에 이름이 못 들어간다)
     const hit = (r) => placed.some((p) => { const G = p.castle ? 2 : 5; return r.l < p.r + G && r.r > p.l - G && r.t < p.b + G && r.b > p.t - G; });
     // 성(그림 — #castle 과 같은 크기 셈)은 미리 놓인 것으로
@@ -293,7 +294,7 @@ export class MapStage {
       const degs = [...new Set([deg0, raw, Math.round(raw / 2), 0])];
       el.classList.remove('is-banner', 'is-tight'); el.style.translate = '';
       let done = false;
-      const sizes = [...new Set([1, 0.86, 0.74, 0.64, 0.55].map((z) => Math.max(12, Math.round(base * z))))].sort((a, b) => b - a), ls0 = el.dataset.ls; // 읽는 글 12px 이상(사이트 규칙)
+      const sizes = [...new Set([1, 0.86, 0.74, 0.64, 0.55].map((z) => Math.max(minPx, Math.round(base * z))))].sort((a, b) => b - a), ls0 = el.dataset.ls; // 읽는 글 12px 이상(사이트 규칙 — 좁은 지도만 10px)
       for (const [px, ls] of sizes.flatMap((px) => [[px, ls0], [px, '0.04em']])) {
         el.style.fontSize = `${px}px`; el.style.setProperty('--ls', ls); // 안 들어가면 글자 사이를 좁혀서 한 번 더
         const ow = el.offsetWidth, oh = el.offsetHeight;
