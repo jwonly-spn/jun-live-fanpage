@@ -86,7 +86,7 @@ function mapHero(app) {
   const legend = h('ul', { class: 's2-legend', 'aria-label': '지도 보는 법' },
     h('li', null, h('i', { class: 'lg-wild' }), '숲(아무도 없는 땅 — 보스를 잡으면 우리 땅)'),
     h('li', null, h('i', { class: 'lg-dj' }), 'DJ 땅(물감으로 칠해요)'),
-    h('li', null, h('i', { class: 'lg-col' }), '식민지(이긴 DJ 색으로 칠해요)'),
+    h('li', null, h('i', { class: 'lg-col' }), '식민지(이긴 DJ 색으로 칠하고 깃발을 꽂아요)'),
     h('li', null, h('i', { class: 'lg-tap' }), '땅을 누르면 누구 땅인지 보여요'),
     h('li', null, h('i', { class: 'lg-cap' }), '성 = 기지 1%(식민지가 되지 않아요)'));
   const el = h('section', { class: 's2-map-hero', 'aria-labelledby': 's2-title' }, h('div', { class: 's2-map-wrap' }, head, hud, frame, bigOpen), h('div', { class: 's2-under' }, hint, legend));

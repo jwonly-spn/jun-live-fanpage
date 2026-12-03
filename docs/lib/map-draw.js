@@ -11,7 +11,7 @@
 //    층마다 docs/s2/land.png(땅 = 불투명)로 잘라 바다·호수·강 위로 넘치지 않는다. 그림을 못 받으면 예전처럼 컴퓨터가 그린 대륙·산·나무(renderMap).
 //  · 이름은 땅 덩어리 긴 쪽을 따라 기울이고(20도까지) 글자 사이를 벌린 명조(함렛) · 글자색은 그 DJ 색을 먹처럼 어둡게.
 import { h } from './dom.js';
-import { terrain, paperTexture, fieldsOf, mixFields, renderMap, bordersOf, provincesOf, provinceRings, provinceView, labelsOf, capOf, cssColor, WILD, landFromGrid, setDefaultLand } from './map-core.js';
+import { terrain, paperTexture, fieldsOf, mixFields, renderMap, bordersOf, provincesOf, provinceRings, provinceView, labelsOf, capOf, colonyFlags, cssColor, WILD, landFromGrid, setDefaultLand } from './map-core.js';
 
 // 고리들(칸 단위) → 그림 크기 길
 const pathOf = (rings, sc) => { const p = new Path2D(); for (const r of rings) { p.moveTo(r[0] * sc, r[1] * sc); for (let i = 2; i < r.length; i += 2) p.lineTo(r[i] * sc, r[i + 1] * sc); p.closePath(); } return p; };
@@ -118,7 +118,7 @@ export class MapStage {
     // 그림 지도면 지방째로 본 지도(provinceView)를 그리고 이름·성·말풍선도 그것을 따른다 · 칸 자료(map)는 그대로
     const view = this.P ? provinceView(map, this.P) : map;
     const F = fieldsOf(view), Fo = this.F;
-    this.map = map; this.view = view; this.F = F;
+    this.map = map; this.view = view; this.F = F; this.flags = colonyFlags(view);
     map = view;
     const my = (this.busy = {});
     if (first || !animate || !Fo || reduceMotion()) { this.#draw(this.canvas, F, map); this.#labels(map); return; }
@@ -151,7 +151,7 @@ export class MapStage {
   #decorate(cx, map) {
     const g = this.geo, S = g.OW / map.w, k8 = S / 8, CW = g.OW, CH = g.OH;
     cx.save(); cx.lineCap = 'round';
-    if (g.art) { this.#compass(cx, CW, CH, k8); cx.restore(); this.#castles(cx, map, S, k8); return; } // 산·나무·물결은 그림에 이미 있다
+    if (g.art) { this.#compass(cx, CW, CH, k8); cx.restore(); this.#flags(cx, map, S, k8); this.#castles(cx, map, S, k8); return; } // 산·나무·물결은 그림에 이미 있다
     const { decor } = g, own = map.owner;
     cx.lineWidth = 1.4 * k8; cx.strokeStyle = 'rgba(48,86,104,.34)';
     for (const [gx, gy] of decor.waves) { const x = gx * S, y = gy * S, a = 9 * k8, b = 4 * k8; cx.beginPath(); cx.moveTo(x - a, y); cx.quadraticCurveTo(x - a / 2, y - b, x, y); cx.quadraticCurveTo(x + a / 2, y + b, x + a, y); cx.stroke(); }
@@ -170,6 +170,7 @@ export class MapStage {
     }
     this.#compass(cx, CW, CH, k8);
     cx.restore();
+    this.#flags(cx, map, S, k8);
     this.#castles(cx, map, S, k8);
   }
   // 나침반(오른쪽 아래 바다)
@@ -178,6 +179,22 @@ export class MapStage {
     cx.translate(CW - 58 * k8, CH - 58 * k8); cx.strokeStyle = 'rgba(48,62,70,.7)'; cx.fillStyle = 'rgba(247,240,222,.75)'; cx.lineWidth = 1.2 * k8;
     cx.beginPath(); cx.arc(0, 0, 22 * k8, 0, Math.PI * 2); cx.fill(); cx.stroke();
     for (let k = 0; k < 4; k++) { cx.rotate(Math.PI / 2); cx.beginPath(); cx.moveTo(0, -30 * k8); cx.lineTo(5 * k8, 0); cx.lineTo(-5 * k8, 0); cx.closePath(); cx.fillStyle = k === 3 ? 'rgba(170,60,50,.85)' : 'rgba(48,62,70,.75)'; cx.fill(); }
+    cx.restore();
+  }
+  // 식민지 깃발(2026-12-04): 식민지 덩어리마다 이긴 DJ 색 깃발 하나(글자 없이 — 누르면 "식민지 · 원래 ○○ 땅")
+  #flags(cx, map, S, k8) {
+    for (const f of this.flags || []) this.#flag(cx, f.x * map.w * S, f.y * map.h * S, map.djs[f.ruler]?.rgb || [128, 128, 128], k8);
+  }
+  // 깃발: 땅에 꽂은 장대 + 바람에 날리는 삼각 깃발(이긴 DJ 색 · 성 깃발과 같은 먹선) · 발밑 작은 그림자
+  #flag(cx, x, y, rgb, k8) {
+    const u = 1.55 * k8, col = cssColor(rgb), dark = cssColor(rgb.map((v) => Math.round(v * 0.62))), top = y - 10 * u, base = y + 2.5 * u;
+    cx.save(); cx.lineJoin = 'round'; cx.lineCap = 'round'; cx.strokeStyle = 'rgba(52, 38, 24, .95)';
+    cx.beginPath(); cx.ellipse(x, base + 0.4 * u, 3.4 * u, 1.1 * u, 0, 0, Math.PI * 2); cx.fillStyle = 'rgba(40, 28, 16, .3)'; cx.fill();
+    cx.beginPath(); cx.moveTo(x, top); cx.quadraticCurveTo(x + 4.5 * u, top - 1.4 * u, x + 8.5 * u, top + 1.6 * u); cx.quadraticCurveTo(x + 4.5 * u, top + 2.6 * u, x, top + 5 * u); cx.closePath();
+    cx.fillStyle = col; cx.lineWidth = 1.15 * k8; cx.fill(); cx.stroke();
+    cx.beginPath(); cx.moveTo(x, top + 2.5 * u); cx.quadraticCurveTo(x + 4.5 * u, top + 2.6 * u, x + 8.5 * u, top + 1.6 * u); cx.quadraticCurveTo(x + 4.5 * u, top + 3.4 * u, x, top + 5 * u); cx.closePath(); cx.fillStyle = dark; cx.fill();
+    cx.beginPath(); cx.moveTo(x, base); cx.lineTo(x, top - 0.6 * u); cx.lineWidth = 1.7 * k8; cx.strokeStyle = 'rgba(52, 38, 24, .95)'; cx.stroke();
+    cx.beginPath(); cx.arc(x, top - 0.9 * u, 0.9 * u, 0, Math.PI * 2); cx.fillStyle = '#e9cf7a'; cx.fill(); cx.lineWidth = 0.9 * k8; cx.stroke();
     cx.restore();
   }
   // DJ 기지(성 — DJ 색)
@@ -261,6 +278,8 @@ export class MapStage {
     // 성(그림 — #castle 과 같은 크기 셈)은 미리 놓인 것으로
     const castle = (c) => ({ x: ((c % view.w) + 0.5) * cw, y: (((c / view.w) | 0) + 0.5) * chh });
     (this.caps || []).forEach((c) => { if (c === null) return; const { x, y } = castle(c); placed.push({ castle: true, l: x - 8.5 * u, r: x + 8.5 * u, t: y - 17 * u, b: y + 6.5 * u }); });
+    // 식민지 깃발(#flag 와 같은 크기)도 미리 놓인 것으로
+    (this.flags || []).forEach((f) => { const x = f.x * W, y = f.y * H; placed.push({ castle: true, l: x - 1.5 * u, r: x + 9 * u, t: y - 11.5 * u, b: y + 3.5 * u }); });
     const at = (x, y) => { const gx = Math.floor(x / cw), gy = Math.floor(y / chh); return gx >= 0 && gy >= 0 && gx < view.w && gy < view.h ? view.owner[gy * view.w + gx] : -9; };
     const fits = (k, x, y, ow, oh, deg) => {
       const t = (deg * Math.PI) / 180, c = Math.cos(t), sn = Math.sin(t), hw = ow / 2 - 1, hh = oh * 0.42;
