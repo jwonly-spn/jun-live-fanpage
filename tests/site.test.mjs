@@ -227,6 +227,7 @@ test('시즌 1 주소로 오면 잠깐 뜨는 알림 대신 찾기 칸 맨 위�
 test('읽는 글 12px 이상(지도 숫자·식민지 글·배지·단계 글·드문 표시) · 좁은 지도의 이름 깃발만 10px(2026-12-04 사용자 "모바일에 저 이름표 크기 좀 줄이자")', async () => {
   const all = await text('styles.css'), narrow = /^@container \(max-width: 640px\) \{ \.s2-label\.is-banner b \{ font-size: 10px;[^\n]*$/m;
   assert.match(all, narrow, '좁은 지도 이름 깃발 10px');
+  assert.ok(all.search(narrow) > all.indexOf('.s2-label.is-banner b { font-family'), '좁은 지도 10px 규칙은 12px 규칙 뒤(같은 세기라 뒤에 있어야 이긴다)');
   const css = all.replace(narrow, '');
   const tiny = [...css.matchAll(/font-size: (?:max\()?(\d+(?:\.\d+)?)px/g)].map((m) => Number(m[1])).filter((n) => n > 0 && n < 12);
   assert.deepEqual(tiny, []);
