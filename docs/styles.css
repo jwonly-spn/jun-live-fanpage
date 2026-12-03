@@ -145,6 +145,7 @@ p, li, figcaption, small, .note { text-wrap: pretty; }
 .s2-label.up small { color: #2f6b34; }
 .s2-label.down small { color: #9a3a2a; }
 .s2-label.is-tight small { display: none; }
+.s2-label.is-off { visibility: hidden; }
 .s2-label.flash { animation: flash 1.4s ease; }
 /* 땅 안에 이름이 안 들어가는 작은 땅: 성 바로 밑 이름 깃발(그 DJ 색) — 2026-12-02 */
 .s2-label.is-banner { transform: translate(-50%, 0); text-shadow: none; }
@@ -154,7 +155,8 @@ p, li, figcaption, small, .note { text-wrap: pretty; }
    움직이는 것은 안쪽 <i> 의 transform 뿐(그리기 부담 적음) · 움직임 줄이기면 멈춘 채 그대로 */
 .s2-fx { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .s2-fx > i { position: absolute; inset: -12%; will-change: transform; }
-.s2-fx-sea { -webkit-mask: linear-gradient(#000 0 0), url("/s2/land.png") 0 0 / 100% 100% no-repeat; -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0), url("/s2/land.png") 0 0 / 100% 100% no-repeat; mask-composite: exclude; }
+/* --sea-mask: 새 땅이 생긴 단계면 그 단계 땅 모양(map-draw.js 가 CSSOM 으로 넣음 — 2026-12-04) */
+.s2-fx-sea { -webkit-mask: linear-gradient(#000 0 0), var(--sea-mask, url("/s2/land.png")) 0 0 / 100% 100% no-repeat; -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0), var(--sea-mask, url("/s2/land.png")) 0 0 / 100% 100% no-repeat; mask-composite: exclude; }
 .s2-fx-sea > i:nth-child(1) { mix-blend-mode: soft-light; opacity: .55; animation: fx-sea-a 16s ease-in-out infinite alternate;
   background: repeating-linear-gradient(-14deg, transparent 0 3.2cqi, rgba(255, 255, 255, .55) 4.4cqi, transparent 5.8cqi 9.5cqi), repeating-linear-gradient(-9deg, transparent 0 5cqi, rgba(255, 255, 255, .35) 6.6cqi, transparent 8.4cqi 13.7cqi); }
 .s2-fx-sea > i:nth-child(2) { mix-blend-mode: screen; opacity: .22; animation: fx-sea-b 9s ease-in-out infinite alternate;
@@ -174,6 +176,13 @@ p, li, figcaption, small, .note { text-wrap: pretty; }
 .s2-who b { font-size: 14px; font-weight: 900; letter-spacing: -.02em; }
 .s2-who small { font-size: 12px; font-weight: 700; color: #6b5a44; }
 .s2-who small:empty { display: none; }
+/* 다음 새 땅 이름표(2026-12-04): 바다 위 점선 자리 한가운데 — "12월 8일 / 새 땅" · 누르지 않음 */
+.s2-soon { position: absolute; transform: translate(-50%, -50%); display: grid; justify-items: center; gap: 1px; padding: 3px 8px 4px; border-radius: 8px; border: 1px dashed rgba(46, 72, 90, .55);
+  background: rgba(236, 246, 251, .82); color: #24414f; line-height: 1.1; white-space: nowrap; text-align: center; box-shadow: 0 2px 6px rgba(30, 50, 64, .18); }
+.s2-soon b { font-size: max(12px, 1.25cqi); font-weight: 900; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.s2-soon small { font-size: 12px; font-weight: 800; color: #3f6476; }
+/* 작은 지도(휴대폰 — 12px 글이 지도에 비해 커서 이름표를 가린다): 이름표 없이 점선만 · 누르면 말풍선 "새 땅 · 12월 8일 0시에 생겨요" */
+@container (max-width: 640px) { .s2-soon { display: none; } }
 .s2-map-overlay { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; padding: 16px; pointer-events: none; }
 .s2-map-overlay-in { max-width: 420px; display: grid; gap: 6px; text-align: center; padding: 20px 24px; border: 1px solid var(--rare-line); border-radius: var(--r-md); background: rgba(17, 19, 21, .96); color: var(--text); box-shadow: 0 12px 30px rgba(0, 0, 0, .35); }
 .s2-map-overlay-in b { font-size: clamp(17px, 2.4vw, 26px); font-weight: 900; letter-spacing: -.04em; }
@@ -225,6 +234,8 @@ html.s2-big-on, html.s2-big-on body { overflow: hidden; }
   .s2-map-stage { width: 100%; }
   .s2-pan-hint { display: none; }
   .s2-big-open { display: none; }
+  /* 세계 지도(새 대륙이 열린 뒤 — 2026-12-04): 칸이 작아 넓은 화면에도 크게 보기 단추 */
+  .s2-map-wrap.is-world .s2-big-open { display: flex; }
 }
 
 /* 땅 순위 · 소식 */
@@ -712,3 +723,11 @@ body { background:
   .s2-pod-card::after, .s2-champ::after, .s2-champ::before { animation: none; }
   .s2-pod-card, .s2-how-card { transition: none; }
 }
+/* 시즌 2 규칙(2026-12-04 사용자 "이런 규칙들 키우기.com 사이트 제일 하단에 규칙으로 적어놔") — 페이지 맨 아래 · 넓은 화면은 2~3칸, 휴대폰은 한 줄 */
+.s2-rules-grid { display: grid; gap: 4px 26px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); margin-top: 4px; }
+.s2-rules-group { min-width: 0; padding: 16px 0 8px; border-top: 1px solid var(--line); }
+.s2-rules-group h3 { display: flex; align-items: center; gap: 9px; margin: 0 0 10px; font-size: 15px; font-weight: 800; letter-spacing: -.03em; }
+.s2-rules-ic { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid var(--rare-line); border-radius: var(--r-md); background: var(--ink-2); color: var(--gold); }
+.s2-rules-group ul { margin: 0; padding: 0 0 0 18px; display: grid; gap: 8px; }
+.s2-rules-group li { font-size: 14px; line-height: 1.62; color: var(--text-2); }
+.s2-rules-group li::marker { color: var(--gold); }

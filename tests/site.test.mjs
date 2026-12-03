@@ -98,9 +98,9 @@ test('index.html = 404.html(SPA) · 보안 규칙 · 사이트 이름 "스푼 DJ
 
 test('첫 화면(spec.md 7절): 지도 → 바로 아래 아이디 찾기 → 땅 순위·소식 → 넓히는 법 · 지도는 tr-snap/map.json 을 3분마다 · 1등 상 문구 · 남은 날', async () => {
   const { HOME_SECTIONS } = await import('../docs/views/home.js');
-  assert.deepEqual(HOME_SECTIONS, ['mapHero', 'findSection', 'rankSection', 'monsterRankSection', 'howSection', 'feedSection']);
+  assert.deepEqual(HOME_SECTIONS, ['mapHero', 'findSection', 'rankSection', 'monsterRankSection', 'howSection', 'feedSection', 'rulesSection']);
   const home = await text('views/home.js');
-  assert.match(home, /main\.append\(hero\.el, findSection\(app, route\.id, [^)]*\)[^,]*\), hero\.rank, monsterRankSection\(app\), howSection\(app\), hero\.feed\)/, '차례: 찾기 → 땅 순위 → 몬스터 순위 → 넓히는 법 → 지도 소식(맨 아래 — 2026-12-01)');
+  assert.match(home, /main\.append\(hero\.el, findSection\(app, route\.id, [^)]*\)[^,]*\), hero\.rank, monsterRankSection\(app\), howSection\(app\), hero\.feed, rulesSection\(\)\)/, '차례: 찾기 → 땅 순위 → 몬스터 순위 → 넓히는 법 → 지도 소식 → 시즌 2 규칙(맨 아래 — 2026-12-04 사용자 "이런 규칙들 키우기.com 사이트 제일 하단에 규칙으로 적어놔")');
   assert.match(home, /readMapFile\(\{ fresh \}\)/); assert.match(home, /visibilitychange/, '화면이 숨으면 쉬고 다시 보이면 읽는다');
   const api = await import('../docs/api.js');
   assert.equal(api.MAP_URL, 'https://aksegkhhugqvvaidgvro.supabase.co/storage/v1/object/public/tr-snap/map.json');

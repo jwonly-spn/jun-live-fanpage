@@ -9,6 +9,7 @@ import { simulate, DEMO_DJS } from '../docs/mock.js';
 const docs = new URL('../docs/', import.meta.url);
 const grid = JSON.parse(await readFile(new URL('s2/land-grid.json', docs), 'utf8'));
 const land = mc.landFromGrid(grid);
+const { grow: _grow, growAt: _growAt, ...plainGrid } = grid; // 새 땅 없는 예전 모양
 // (x, y) 가 고리들 안인가(짝홀 규칙 — 화면이 쓰는 evenodd 와 같다)
 const inside = (rings, x, y) => { let c = false; for (const r of rings || []) for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) { const xi = r[i], yi = r[i + 1], xj = r[j], yj = r[j + 1]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c; } return c; };
 
@@ -24,16 +25,20 @@ test('줄인 글(RLE): "값*개수" 와 값 쌍·풀어 쓴 배열을 읽고, �
   assert.deepEqual([...mc.decodeRle(mc.encodeRle(v), v.length)], v);
 });
 
-test('그림 지도 땅 칸(docs/s2/land-grid.json): 120×75, 0·1 만, 땅이 절반쯤 · 규칙 글 · 절차 대륙은 그대로(서버와 같은 모양)', () => {
+test('그림 지도 땅 칸(docs/s2/land-grid.json): 240×150(2026-12-04 넓힘), 0·1 만 · 지금 대륙은 왼쪽 위 120×75 안에만 · 규칙 글 · 절차 대륙은 그대로(서버와 같은 모양)', () => {
   assert.ok(land, 'land-grid.json 을 읽는다');
-  assert.equal(land.w, 120); assert.equal(land.h, 75);
+  assert.equal(land.w, mc.GW); assert.equal(land.h, mc.GH); assert.deepEqual([mc.GW, mc.GH, mc.HOME_W, mc.HOME_H], [240, 150, 120, 75]);
   const n = land.land.reduce((s, x) => s + x, 0);
   assert.ok(n > 3500 && n < 6500, `땅 칸 ${n}`);
+  for (let i = 0; i < land.land.length; i++) if (land.land[i]) assert.ok(i % mc.GW < mc.HOME_W && Math.floor(i / mc.GW) < mc.HOME_H, `칸 ${i} 는 지금 대륙 자리 밖`);
   assert.match(grid.rule, /20×20 픽셀/);
-  // 절차 대륙(그림이 없을 때 — report.html MapCore 와 같은 식): 바뀌면 서버와 어긋나니 칸 수를 고정해 둔다
+  // 왼쪽 위만 떼면(cropGrid) 예전 120×75 땅 칸과 같은 모양
+  const home = mc.cropGrid(land);
+  assert.equal(home.w, 120); assert.equal(home.h, 75); assert.equal(home.land.reduce((s, x) => s + x, 0), n);
+  // 절차 대륙(그림이 없을 때 — report.html MapCore 와 같은 식): 바뀌면 서버와 어긋나니 칸 수를 고정해 둔다(서버 map.mjs makeLand override 없음 = 16524)
   const c = mc.continent();
-  assert.equal(c.length, 9000);
-  assert.equal(c.reduce((s, x) => s + x, 0), 3715);
+  assert.equal(c.length, 36000);
+  assert.equal(c.reduce((s, x) => s + x, 0), 16524);
 });
 
 test('지도 파일 읽기: DJ id 로 칸 잇기 · 바다(-2)가 있으면 그 모양 · %·식민지 % 는 서버 값, 없으면 칸으로 셈 · 모르는 값은 숲', () => {
@@ -64,9 +69,9 @@ test('지도 파일 읽기: DJ id 로 칸 잇기 · 바다(-2)가 있으면 그 
 });
 
 test('바다가 없는 지도 파일은 그림 지도 땅 칸(setDefaultLand), 그것도 없으면 절차 대륙 · 지도 파일이 없을 때(emptyMap)도 같은 땅', () => {
-  const allWild = mc.encodeRle(Array(9000).fill(-1));
+  const allWild = mc.encodeRle(Array(mc.GW * mc.GH).fill(-1));
   mc.setDefaultLand(null);
-  assert.equal(mc.parseMap({ owner: allWild }).landCells, 3715, '절차 대륙');
+  assert.equal(mc.parseMap({ owner: allWild }).landCells, 16524, '절차 대륙');
   mc.setDefaultLand(land);
   const n = land.land.reduce((s, x) => s + x, 0);
   assert.equal(mc.parseMap({ owner: allWild }).landCells, n, '그림 지도 땅 칸');
@@ -77,7 +82,7 @@ test('바다가 없는 지도 파일은 그림 지도 땅 칸(setDefaultLand), �
 
 test('체험 지도(mock simulate): 지도 파일 모양 그대로 · 그림 지도 땅에서 · 식민지가 생기고 "○○ 땅 · △△ 지배 중" · 이름표 자리는 지도 안', () => {
   const j = simulate({ djs: 5, day: 20, land: land.land });
-  assert.equal(typeof j.owner, 'string'); assert.equal(j.grid.w, 120);
+  assert.equal(typeof j.owner, 'string'); assert.equal(j.grid.w, mc.GW);
   for (const d of j.djs) { assert.ok(Number.isInteger(d.id)); assert.ok(DEMO_DJS.includes(d.name)); assert.ok(Number.isFinite(d.pct)); }
   const m = mc.parseMap(j);
   assert.equal(m.landCells, land.land.reduce((s, x) => s + x, 0), '바다(-2)를 넣었다');
@@ -212,6 +217,118 @@ test('지방(2026-12-02 — 전략 게임 지도처럼 지방째 칠한다): 모
   assert.equal(l2.angle, 20, '긴 쪽 방향(약 31도)을 20도까지'); assert.ok(l2.span > 30, `길이 ${l2.span}`);
   const o3 = Array(40 * 30).fill(-1); for (let y = 8; y < 22; y++) for (let x = 13; x < 27; x++) o3[y * 40 + x] = 1;
   assert.equal(mc.labelsOf(mc.parseMap({ grid: { w: 40, h: 30 }, owner: mc.encodeRle(o3), djs: [{ id: 1, name: '먼치', color: '#e34948' }] }))[0].angle, 0, '네모난 땅은 가로');
+});
+
+// 새 땅(2026-12-04 사용자 "7일에 한번씩 지도가 조금씩 더 생기는걸로"): 해안에 붙은 바다 칸으로 지어낸 2단계
+function fakeGrow() {
+  const { w, h } = land, N = w * h, nb = (i) => [i - 1, i + 1, i - w, i + w].filter((j) => j >= 0 && j < N && Math.abs((j % w) - (i % w)) <= 1);
+  const coastSea = [...Array(N).keys()].filter((i) => !land.land[i] && nb(i).some((j) => land.land[j]));
+  const g = new Array(N).fill(0), s1 = coastSea.slice(0, 40), s2 = coastSea.slice(-40);
+  s1.forEach((i) => { g[i] = 1; }); s2.forEach((i) => { g[i] = 2; });
+  return { g, s1, s2, json: { ...grid, grow: mc.encodeRle(g), growAt: [Date.UTC(2026, 11, 7, 15), Date.UTC(2026, 11, 14, 15)] } };
+}
+test('새 땅 칸(land-grid.json grow): 단계 번호 0~9 · 원래 바다 칸만 · 모양이 틀리면 새 땅 없이 원래 땅만 · 단계가 열렸나(절반 넘게 땅) · 다음 새 땅 · 한국 날짜', () => {
+  const { g, s1, s2, json } = fakeGrow(), L = mc.landFromGrid(json);
+  assert.equal(L.stages, 2); assert.deepEqual(L.growAt, json.growAt); assert.deepEqual([...L.land], [...land.land], '원래 땅은 그대로');
+  assert.equal(L.grow[s1[0]], 1); assert.equal(L.grow[s2[0]], 2);
+  // 모양이 틀린 grow: 땅 칸에 단계 · 10 · 길이 다름 → grow 없이 땅만
+  const onLand = g.slice(); onLand[land.land.indexOf(1)] = 1;
+  const big = g.slice(); big[s1[0]] = 10;
+  for (const bad of [mc.encodeRle(onLand), mc.encodeRle(big), mc.encodeRle(g.slice(1)), 'x']) {
+    const B = mc.landFromGrid({ ...grid, grow: bad }); assert.ok(B && !B.grow && B.land.length === land.land.length);
+  }
+  assert.equal(mc.landFromGrid(plainGrid).grow, undefined, 'grow 없는 파일은 예전 그대로');
+  // 단계: 지도 파일 땅(land)에서 단계 칸 절반 넘게가 땅이면 열림 · 차례로
+  const now = Uint8Array.from(land.land);
+  assert.equal(mc.growStage(L, now), 0);
+  s1.slice(0, 20).forEach((i) => { now[i] = 1; }); assert.equal(mc.growStage(L, now), 0, '딱 절반은 아직');
+  s1.forEach((i) => { now[i] = 1; }); assert.equal(mc.growStage(L, now), 1);
+  s2.forEach((i) => { now[i] = 1; }); assert.equal(mc.growStage(L, now), 2);
+  const skip = Uint8Array.from(land.land); s2.forEach((i) => { skip[i] = 1; }); assert.equal(mc.growStage(L, skip), 0, '1단계가 안 열렸으면 2단계도 0');
+  assert.equal(mc.growStage(null, now), 0); assert.equal(mc.growStage(L, now.slice(1)), 0);
+  // 다음 새 땅
+  assert.deepEqual(mc.nextGrow(L, 0), { k: 1, at: json.growAt[0], cells: [...s1].sort((a, b) => a - b) });
+  assert.equal(mc.nextGrow(L, 1).k, 2); assert.equal(mc.nextGrow(L, 2), null); assert.equal(mc.nextGrow(mc.landFromGrid(plainGrid), 0), null);
+  assert.equal(mc.kstDate(Date.UTC(2026, 11, 7, 15)), '12월 8일', '12/7 15시(UTC) = 한국 12/8 0시');
+  assert.equal(mc.kstDate(Date.UTC(2026, 11, 28, 15)), '12월 29일');
+  // 점선 고리: 덩어리 칸들을 하나로 두른다(가운데 안 · 멀리 밖)
+  const blob = []; for (let y = 10; y < 18; y++) for (let x = 20; x < 32; x++) blob.push(y * land.w + x);
+  const R = mc.cellRings(blob, land.w, land.h);
+  assert.equal(R.length, 1); assert.ok(inside(R, 26, 14) && !inside(R, 60, 40) && !inside(R, 20, 5));
+});
+test('실제 새 대륙(docs/s2/land-grid.json grow — 기획 대륙\\make-world.py): 3단계 · 한국 12/7·14·21 0시 · 단계마다 지금 대륙만 한 크기(3000~6500칸) · 바다 칸만 · 그 전까지의 땅과 이어져 있고 · 단계 그림(2400×1500)이 있다 · 사이트 글의 날짜와 같다', async () => {
+  assert.equal(land.stages, 3);
+  assert.deepEqual(land.growAt, [0, 1, 2].map((k) => Date.UTC(2026, 11, 6 + 7 * k, 15)));
+  assert.deepEqual(land.growAt.map(mc.kstDate), ['12월 7일', '12월 14일', '12월 21일']);
+  const { w, h } = land, nb = (i) => [i % w ? i - 1 : -1, i % w < w - 1 ? i + 1 : -1, i - w, i + w].filter((j) => j >= 0 && j < w * h);
+  const before = Uint8Array.from(land.land), home = land.land.reduce((s, x) => s + x, 0);
+  for (let k = 1; k <= 3; k++) {
+    const cells = mc.nextGrow(land, k - 1).cells;
+    assert.ok(cells.length >= 3000 && cells.length <= 6500 && cells.length > home * 0.6, `${k}단계 ${cells.length}칸`);
+    assert.ok(cells.every((i) => !land.land[i]), '원래 바다 칸만');
+    // 그 전까지의 땅(지금 대륙 + 앞 단계)과 이어진 덩어리가 거의 전부(떨어진 섬은 아주 작게만)
+    const set = new Set(cells), seen = new Set(); let far = 0;
+    for (const s of cells) {
+      if (seen.has(s)) continue;
+      let touch = false, size = 0; const q = [s]; seen.add(s);
+      while (q.length) { const c = q.pop(); size++; for (const n of nb(c)) { if (before[n]) touch = true; else if (set.has(n) && !seen.has(n)) { seen.add(n); q.push(n); } } }
+      if (!touch) far += size;
+    }
+    assert.ok(far < 40, `${k}단계 떨어진 칸 ${far}`);
+    for (const i of cells) before[i] = 1;
+    for (const f of [`s2/world/world-${k}.webp`, `s2/world/land-${k}.png`]) {
+      const b = await readFile(new URL(f, docs)); assert.ok(b.length > 1000 && b.length < 900e3, `${f} ${b.length}`);
+      if (f.endsWith('.png')) assert.deepEqual([b.readUInt32BE(16), b.readUInt32BE(20)], [2400, 1500], `${f} 크기`);
+    }
+  }
+  const view = await readFile(new URL('views/home.js', docs), 'utf8');
+  assert.match(view, /12월 7일 · 14일 · 21일 0시에 바다에서 새 대륙이 하나씩 생겨요/, '사이트 글 날짜 = growAt');
+  // 옛 작은 새 땅(12/8·15·22·29) 글·그림이 남지 않았다
+  assert.doesNotMatch(view, /12월 8일부터 7일마다|29일 0시/);
+  await assert.rejects(readFile(new URL('s2/grow/continent-1.webp', docs)));
+});
+test('세계 판이 넓어져도 지금 대륙 지방은 그대로: 120×75 로 셈한 지방과 240×150(새 대륙 열림)으로 셈한 지방이 지금 대륙 칸에서 똑같이 나뉜다', () => {
+  const home = mc.cropGrid(land), P0 = mc.provincesOf(home.land, 120, 75);
+  const open = Uint8Array.from(land.land); for (let i = 0; i < open.length; i++) if (land.grow[i] === 1) open[i] = 1;
+  const P = mc.provincesWithGrow(open, land.w, land.h, land.grow);
+  const map = new Map(), back = new Map();
+  for (let y = 0; y < 75; y++) for (let x = 0; x < 120; x++) {
+    const a = P0.id[y * 120 + x], b = P.id[y * land.w + x];
+    if (a < 0) { assert.ok(b < 0 || land.grow[y * land.w + x] === 1, `칸 ${x},${y}`); continue; }
+    if (!map.has(a)) map.set(a, b); assert.equal(map.get(a), b, `칸 ${x},${y} 지방`);
+    if (!back.has(b)) back.set(b, a); assert.equal(back.get(b), a, `칸 ${x},${y} 지방(거꾸로)`);
+  }
+});
+test('왼쪽 위만 떼기(cropMap): 칸 자료·이름·% 그대로 · 기지 번호만 새 판 번호 · 그 자리 밖 기지는 없음', () => {
+  const w = 20, h = 12, N = w * h, owner = Array(N).fill(-2), col = Array(N).fill(-1);
+  for (let y = 1; y < 5; y++) for (let x = 1; x < 9; x++) owner[y * w + x] = -1;
+  owner[2 * w + 3] = 7; col[2 * w + 4] = 7; owner[2 * w + 4] = 9; owner[8 * w + 15] = 9;
+  const m = mc.parseMap({ grid: { w, h }, owner: mc.encodeRle(owner), col: mc.encodeRle(col), djs: [{ id: 7, name: '먼치', cap: 2 * w + 3, pct: 30 }, { id: 9, name: '구름빵', cap: 8 * w + 15, pct: 20 }] });
+  const c = mc.cropMap(m, 10, 6);
+  assert.equal(c.w, 10); assert.equal(c.h, 6); assert.equal(c.land.length, 60); assert.deepEqual(c.cropped, { w, h });
+  assert.equal(c.owner[2 * 10 + 3], 0); assert.equal(c.col[2 * 10 + 4], 0); assert.equal(c.owner[2 * 10 + 4], 1);
+  assert.equal(c.djs[0].cap, 2 * 10 + 3); assert.equal(c.djs[1].cap, null, '자리 밖 기지');
+  assert.equal(c.djs[0].pct, 30); assert.equal(c.djs[1].name, '구름빵');
+  assert.equal(mc.cropMap(c, 10, 6), c, '이미 작으면 그대로');
+});
+test('사이트 맨 아래 시즌 2 규칙: 새 대륙 날짜 · 새 참가 방송은 새 대륙 · 3일 동안 자동 영지전 상대로 안 나옴 · 1등 상', async () => {
+  const view = await readFile(new URL('views/home.js', docs), 'utf8');
+  assert.match(view, /hero\.feed, rulesSection\(\)\)/, '규칙은 맨 아래(지도 소식 다음)');
+  for (const t of ['12월 7일부터 새로 참가하는 방송의 기지는 새 대륙 숲에 먼저 생겨요.', '참가하고 3일 동안은 다른 방송의 자동 영지전 상대로 나오지 않아요.', '참가한 지 3일이 안 된 방송은 상대로 나오지 않아요.', '21일이 마지막이에요.', '상금 486스푼']) assert.ok(view.includes(t), t);
+});
+test('새 땅이 생겨도 원래 지방은 그대로(provincesWithGrow): 원래 땅 칸의 지방 번호가 같고 · 새 땅은 새 지방 · 모든 땅 칸이 지방 하나에', () => {
+  const { s1, json } = fakeGrow(), L = mc.landFromGrid(json), { w, h } = land;
+  const P0 = mc.provincesOf(land.land, w, h);
+  assert.deepEqual([...mc.provincesWithGrow(land.land, w, h, L.grow).id], [...P0.id], '아직 안 열렸으면 예전과 똑같다');
+  assert.deepEqual([...mc.provincesWithGrow(land.land, w, h, undefined).id], [...P0.id]);
+  const now = Uint8Array.from(land.land); s1.forEach((i) => { now[i] = 1; });
+  const P = mc.provincesWithGrow(now, w, h, L.grow);
+  for (let i = 0; i < now.length; i++) {
+    assert.equal(P.id[i] >= 0, Boolean(now[i]), `칸 ${i}`);
+    if (land.land[i]) assert.equal(P.id[i], P0.id[i], `원래 땅 칸 ${i} 지방 그대로`);
+  }
+  assert.ok(P.n > P0.n && s1.every((i) => P.id[i] >= P0.n), '새 땅은 새 지방 번호');
+  assert.equal(P.seeds.length, P.n);
 });
 
 test('남은 날(한국 날짜): 시작 전 · 시즌 중 · 마지막 날 · 끝', () => {

@@ -16,7 +16,7 @@ import { nightTop, siteFoot, secHead, ilink, errorBox, loading, SEASON_TITLE } f
 import { monsterCtx, monsterArtEl, stageName, typeChip, rareChip, statLine, soonNote } from './monster-ui.js';
 
 // 차례(2026-12-01 사용자 "지도 소식을 제일 밑에 두고 땅순위 -> 몬스터 순위 -> 지도소식"): 지도 → 아이디 찾기 → 땅 순위 → 몬스터 순위 → 땅을 넓히는 법 → 지도 소식
-export const HOME_SECTIONS = ['mapHero', 'findSection', 'rankSection', 'monsterRankSection', 'howSection', 'feedSection'];
+export const HOME_SECTIONS = ['mapHero', 'findSection', 'rankSection', 'monsterRankSection', 'howSection', 'feedSection', 'rulesSection'];
 export const TOP_SHOW = 10; // 몬스터 순위: 처음 10마리 · [더 보기]로 30마리까지
 export const EMPTY_FIND = '아이디를 찾지 못했어요. 방송에서 만든 이번 시즌 아이디(예: 밤톨#먼치)가 맞는지 확인해 주세요.';
 export const NO_MONSTER = '아직 몬스터가 없어요. 방송에서 !산책 으로 첫 몬스터를 만나 보세요.';
@@ -24,7 +24,7 @@ export const NO_MONSTER = '아직 몬스터가 없어요. 방송에서 !산책 �
 export async function renderHome(root, app, route) {
   const main = h('main', { id: 'main', class: 's2-home', tabindex: '-1' });
   const hero = mapHero(app);
-  main.append(hero.el, findSection(app, route.id, route.moved === 'old' ? oldNote(app) : null), hero.rank, monsterRankSection(app), howSection(app), hero.feed);
+  main.append(hero.el, findSection(app, route.id, route.moved === 'old' ? oldNote(app) : null), hero.rank, monsterRankSection(app), howSection(app), hero.feed, rulesSection());
   root.replaceChildren(...nightTop(app), main, siteFoot(app, '지도에는 참가한 방송의 이름과 땅 비율·경계·식민지만 보여요. 청취자 정보는 올라가지 않아요.'));
   document.title = `${SEASON_TITLE} · 스푼 DJ 키우기`;
   // 맨 위 "지금 보스전" 띠(판이 있을 때만 — 없으면 자리도 차지하지 않는다)
@@ -150,7 +150,12 @@ function mapHero(app) {
     catch (e) { error = e.message || '지도를 불러오지 못했어요.'; failed = true; }
     if (!el.isConnected && shown) return;
     if (!map) map = shown || emptyMap();
-    if (!shown || !sameMap(shown, map) || shown.empty !== map.empty) { await ms.setMap(map, { animate: Boolean(shown) }); }
+    if (!shown || !sameMap(shown, map) || shown.empty !== map.empty) {
+      await ms.setMap(map, { animate: Boolean(shown) });
+      // 세계 지도(새 대륙이 열린 뒤 — 2026-12-04): 넓은 화면에도 [지도 크게 보기] · 크게 보기 한 단계 더(styles.css .is-world · openBig)
+      el.querySelector('.s2-map-wrap').classList.toggle('is-world', ms.world);
+      if (ms.world) stage.dataset.world = '1'; else delete stage.dataset.world;
+    }
     shown = map;
     paint(map, { error: error ? `${error} 잠시 뒤에 다시 읽어요.` : null });
   }
@@ -179,10 +184,11 @@ function mapHero(app) {
 // ---- 지도 크게 보기(휴대폰) ----
 //  같은 지도(stage — MapStage 가 그린 캔버스·이름표)를 화면 가득한 창으로 옮겼다가, 닫으면 제자리(home)로 되돌린다(다시 그리지 않는다 — 이름표는 MapStage 의 ResizeObserver 가 다시 놓는다).
 //  크기 세 단계: 전체(화면 너비) · 크게(화면 높이에 맞춤 — 처음) · 더 크게. 손가락으로 밀어 본다. 휴대폰 뒤로 가기·Esc·닫기 단추로 닫는다.
-const BIG_LEVELS = ['전체', '크게', '더 크게'];
+const BIG_LEVELS = ['전체', '크게', '더 크게'], BIG_LEVELS_WORLD = [...BIG_LEVELS, '아주 크게']; // 세계 지도(칸이 반)는 한 단계 더
 function openBig(stage, home, opener) {
   if (stage.closest('.s2-big')) return;
   let level = 1, pushed = false, tipTimer = 0;
+  const LEVELS = stage.dataset.world === '1' ? BIG_LEVELS_WORLD : BIG_LEVELS;
   const scroll = h('div', { class: 's2-big-scroll', tabindex: '0', role: 'region', 'aria-label': '영토 지도 — 손가락으로 밀어서 둘러보기' });
   const pad = h('div', { class: 's2-big-pad' });
   scroll.append(pad);
@@ -196,19 +202,19 @@ function openBig(stage, home, opener) {
     scroll, tip);
   const widthAt = (n) => {
     const W = scroll.clientWidth, H = scroll.clientHeight, fitH = Math.round(H * 1.6);
-    return n === 0 ? W : Math.max(W, n === 1 ? fitH : Math.round(fitH * 1.6));
+    return n === 0 ? W : Math.max(W, Math.round(fitH * 1.6 ** (n - 1)));
   };
   // 크기를 바꿔도 보고 있던 곳이 가운데에 남게
   const size = (center) => {
     const cx = center ? center[0] : (scroll.scrollLeft + scroll.clientWidth / 2) / Math.max(1, scroll.scrollWidth);
     const cy = center ? center[1] : (scroll.scrollTop + scroll.clientHeight / 2) / Math.max(1, scroll.scrollHeight);
     stage.style.width = `${widthAt(level)}px`;
-    levelText.textContent = BIG_LEVELS[level];
-    minus.disabled = level === 0; plus.disabled = level === BIG_LEVELS.length - 1;
+    levelText.textContent = LEVELS[level];
+    minus.disabled = level === 0; plus.disabled = level === LEVELS.length - 1;
     scroll.scrollLeft = cx * scroll.scrollWidth - scroll.clientWidth / 2;
     scroll.scrollTop = cy * scroll.scrollHeight - scroll.clientHeight / 2;
   };
-  const zoom = (d) => { const n = Math.max(0, Math.min(BIG_LEVELS.length - 1, level + d)); if (n !== level) { level = n; size(); } };
+  const zoom = (d) => { const n = Math.max(0, Math.min(LEVELS.length - 1, level + d)); if (n !== level) { level = n; size(); } };
   const onResize = () => size();
   const onKey = (e) => { if (e.key === 'Escape') close(false); };
   const onPop = () => close(true);
@@ -230,6 +236,43 @@ function openBig(stage, home, opener) {
   tipTimer = setTimeout(() => tip.classList.add('is-gone'), 2600);
   scroll.addEventListener('pointerdown', () => tip.classList.add('is-gone'), { once: true });
   closer.focus({ preventScroll: true });
+}
+
+// ---- 시즌 2 규칙(2026-12-04 사용자 "이런 규칙들 키우기.com 사이트 제일 하단에 규칙으로 적어놔") — 페이지 맨 아래 ----
+//  숫자는 서버와 같게: 기지 1% · 보스 땅 = 남은 숲 1% ÷ 참가 방송 수 × 그날 승리 차례(4·2·1) × 좁은 방 2배(territory map.mjs LAND_TUNE)
+//  · 영지전 10% + 1만 냥마다 5%(최대 25%) · 자동 영지전 1시간마다(battle AUTO) · 참가 3일 보호(battle AUTO.shieldMs)
+//  · 새 대륙 12/7 · 12/14 · 12/21 0시(docs/s2/land-grid.json growAt · 서버 tr_grow) · 새 참가자 기지는 새 대륙 먼저(territory map.mjs placeCapital).
+const RULES = [
+  ['user', '참가', [
+    '먼치킨 봇에서 지도에 참가하면 기지(성)가 생겨요. 기지는 대륙 땅의 1%이고 식민지가 되지 않아요.',
+    '12월 7일부터 새로 참가하는 방송의 기지는 새 대륙 숲에 먼저 생겨요.',
+    '참가하고 3일 동안은 다른 방송의 자동 영지전 상대로 나오지 않아요. 그동안에도 우리 방은 자동 영지전으로 겨룰 수 있어요.']],
+  ['flag', '보스 토벌', [
+    '방송을 시작하고 30분 뒤부터 30분마다 보스가 나와요.',
+    '이기면 남은 숲의 1%를 참가 방송 수로 나눈 만큼 우리 땅이 돼요. 그날 첫 승리는 4배, 둘째 승리는 2배예요.',
+    '우리 땅이 다른 방송 평균보다 좁으면 2배를 더 받아요. 지면 그날 첫 실패만 땅이 줄어요.']],
+  ['swords', '영지전', [
+    '다른 방송과 냥을 걸고 겨뤄요. 이기면 진 방송 땅의 10%가 우리 식민지가 돼요. 판돈 1만 냥마다 5%씩 늘고 25%까지예요.',
+    '진 방송이 나중에 그 방송을 이기면 빼앗긴 식민지를 모두 되찾아요.']],
+  ['shield', '자동 영지전', [
+    '방송 중에는 1시간마다 우리 방 대표팀 5마리가 다른 방 대표팀과 저절로 겨뤄요. 세 판을 먼저 이기면 승리예요.',
+    '이기면 진 방송 땅의 10%가 식민지가 되고, 져도 땅을 잃지 않아요. 방송을 쉬는 방송도 상대가 될 수 있어요.',
+    '그날 이미 이긴 방송, 기지만 남은 방송, 참가한 지 3일이 안 된 방송은 상대로 나오지 않아요.']],
+  ['map', '새 대륙', [
+    '12월 7일 · 14일 · 21일 0시에 바다에서 새 대륙이 하나씩 생겨요. 21일이 마지막이에요.',
+    '새 대륙은 숲이고 원래 대륙과 땅으로 이어져 있어요. 숲이 넓어지니 보스를 이기면 얻는 땅도 커져요.',
+    '대륙이 넓어지면 모든 방송의 땅 %는 작아져요. 가진 땅 칸은 그대로예요.']],
+  ['trophy', '1등', [
+    '12월 31일 밤 11시 59분에 땅이 가장 넓은 DJ가 1등이에요. 땅이 같으면 그 땅에 먼저 닿은 DJ예요.',
+    '1등 DJ에게 먼치킨 한 달 무료 이용권과 상금 486스푼을 드려요.']],
+];
+function rulesSection() {
+  return h('section', { id: 'rules', class: 's2-board s2-rules', 'aria-labelledby': 's2-rules-h' },
+    h('div', { class: 's2-panel' },
+      secHead('시즌 2 규칙', '땅이 움직이는 규칙을 한곳에 모았어요.', null, { level: 'h2', id: 's2-rules-h' }),
+      h('div', { class: 's2-rules-grid' }, ...RULES.map(([ic, title, items]) => h('div', { class: 's2-rules-group' },
+        h('h3', null, h('span', { class: 's2-rules-ic', 'aria-hidden': 'true' }, icon(ic, { size: 17 })), title),
+        h('ul', null, ...items.map((t) => h('li', null, lines(h('span', null, t))))))))));
 }
 
 // ---- 몬스터 순위(2026-12-01 사용자 "몬스터들 레벨별로, 해당 몬스터의 주인 아이디"): 아이디를 만든 청취자의 몬스터를 레벨 높은 순으로 ----
@@ -350,11 +393,13 @@ function howSection(app) {
   const card = (ic, title, ...texts) => h('li', { class: 's2-how-card' }, h('span', { class: 's2-how-ic', 'aria-hidden': 'true' }, icon(ic, { size: 20 })), h('h3', null, title), ...texts.map((t) => lines(h('p', null, t))));
   const cmd = (c, t) => { const i = t.indexOf(' ('), say = i < 0 ? t : t.slice(0, i), more = i < 0 ? '' : t.slice(i + 1); return h('li', null, h('code', { class: 'kg-cmd' }, c), h('span', null, dots(say), more ? [' ', ph(more)] : null)); };
   return h('section', { class: 's2-how', 'aria-labelledby': 's2-how-h' },
-    secHead('땅은 이렇게 넓혀요', '모든 일은 방송 중에만 일어나요. 꺼진 방송의 땅은 그대로예요.', ilink(app.link({ name: 'dex' }), { class: 'btn btn-line btn-sm' }, icon('book', { size: 16 }), '몬스터 도감'), { id: 's2-how-h' }),
+    secHead('땅은 이렇게 넓혀요', '보스 토벌과 영지전은 방송 중에 일어나요. 자동 영지전은 방송을 쉬는 방송도 상대가 될 수 있어요.', ilink(app.link({ name: 'dex' }), { class: 'btn btn-line btn-sm' }, icon('book', { size: 16 }), '몬스터 도감'), { id: 's2-how-h' }),
     h('ol', { class: 's2-how-list' },
       card('flag', '보스 토벌', '방송을 시작하고 30분 뒤부터 30분마다 보스가 나와요(2시간 방송이면 3번).', '대표 몬스터로 참전해 이기면 숲의 일부가 우리 땅, 지면 땅이 줄어요(하루 첫 실패만). 사람이 적으면 버프를 받아요. 아무도 못 싸운 보스는 그냥 지나가요. 그날 첫 승리는 땅이 4배, 둘째는 2배예요.'),
       card('swords', '영지전', '다른 방송과 냥을 걸고 겨뤄요(가위바위보 · 하나빼기 · 몬스터 대전).', '이기면 진 방송 땅의 10%(+판돈 1만 냥마다 5%, 최대 25%)가 우리 식민지가 돼요.', '방송 중에는 1시간마다 우리 방 대표팀 5마리가 다른 방 대표팀과 저절로 겨뤄요(자동 영지전). 이기면 식민지가 생기고, 져도 땅을 잃지 않아요.'),
       card('map', '식민지와 독립', '식민지는 이긴 DJ 색으로 칠해요. 지도에서 땅을 누르면 누구 땅인지, 원래 누구 땅이었는지 보여요.', '진 DJ가 나중에 그 DJ를 이기면 식민지를 모두 되찾아요. 기지 1%는 식민지가 되지 않아요.'),
+      // 새 대륙(2026-12-04 사용자 "12월 7일 -> 14일 -> 21일에 마지막으로 한번씩 대륙이 추가되게") — 날짜는 docs/s2/land-grid.json growAt 과 같게(tests/s2-map.test.mjs 가 확인)
+      card('sparkle', '새 대륙', '12월 7일 · 14일 · 21일 0시에 바다에서 새 대륙이 하나씩 생겨요. 21일이 마지막이에요.', '새 대륙은 숲이라 보스를 이겨 넓혀 갈 수 있어요. 새로 참가하는 방송의 기지는 새 대륙에 먼저 생겨요.'),
       card('trophy', '1등 상', '12월 31일에 땅이 가장 넓은 DJ에게 먼치킨 한 달 무료 이용권과 상금 486스푼을 드려요.')),
     h('div', { class: 's2-cmds' },
       h('h3', null, '청취자는 방송 채팅에서'),
