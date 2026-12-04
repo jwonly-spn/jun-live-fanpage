@@ -236,7 +236,7 @@ html.s2-big-on, html.s2-big-on body { overflow: hidden; }
   .s2-map-stage { width: 100%; }
   .s2-pan-hint { display: none; }
   .s2-big-open { display: none; }
-  /* 세계 지도(새 대륙이 열린 뒤 — 2026-12-04): 칸이 작아 넓은 화면에도 크게 보기 단추 */
+  /* 세계 지도(새 땅이 열린 뒤 — 2026-12-04): 칸이 작아 넓은 화면에도 크게 보기 단추 */
   .s2-map-wrap.is-world .s2-big-open { display: flex; }
 }
 

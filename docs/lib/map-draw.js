@@ -11,20 +11,20 @@
 //    층마다 docs/s2/land.png(땅 = 불투명)로 잘라 바다·호수·강 위로 넘치지 않는다. 그림을 못 받으면 예전처럼 컴퓨터가 그린 대륙·산·나무(renderMap).
 //  · 이름은 땅 덩어리 긴 쪽을 따라 기울이고(20도까지) 글자 사이를 벌린 명조(함렛) · 글자색은 그 DJ 색을 먹처럼 어둡게.
 import { h } from './dom.js';
-import { terrain, paperTexture, fieldsOf, mixFields, renderMap, bordersOf, provincesWithGrow, provinceRings, provinceView, labelsOf, capOf, occupiedOf, rough, OCC_R, cssColor, WILD, landFromGrid, setDefaultLand, growStage, nextGrow, cellRings, kstDate, pole, cropMap, cropGrid, HOME_W } from './map-core.js';
+import { terrain, paperTexture, fieldsOf, mixFields, renderMap, bordersOf, provincesWithGrow, provinceRings, provinceView, labelsOf, capOf, occupiedOf, rough, OCC_R, cssColor, WILD, landFromGrid, setDefaultLand, growStage, nextGrow, cellRings, kstDate, pole, blobsOf, cropMap, cropGrid, HOME_W } from './map-core.js';
 
 // 고리들(칸 단위) → 그림 크기 길 — 손으로 그은 선처럼 조금 흔든다(rough: 자리로만 정해져 나라·지방·점령지 선이 서로 꼭 맞는다)
 const pathOf = (rings, sc) => { const p = new Path2D(); for (const r of rings.map(rough)) { p.moveTo(r[0] * sc, r[1] * sc); for (let i = 2; i < r.length; i += 2) p.lineTo(r[i] * sc, r[i + 1] * sc); p.closePath(); } return p; };
 const reduceMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const landKey = (land) => { let s = land.length; for (let i = 0; i < land.length; i++) if (land[i]) s = (Math.imul(s, 31) + i) | 0; return s; };
-// 세계 지도(새 대륙이 열린 뒤): 칸이 화면에서 원래 지도의 반이라 성·나침반을 조금 크게 · 나침반은 네 대륙 사이 바다 · 첫 새 대륙 전 이름표 자리(원래 대륙 그림의 오른쪽 아래 바다, %)
-const CASTLE_ZOOM = 1.45, COMPASS = { x: 0.5, y: 0.5 }, SOON_AT = { x: 91, y: 87 };
+// 세계 지도(새 땅이 열린 뒤): 칸이 화면에서 원래 지도의 반이라 성·나침반을 조금 크게 · 나침반은 왼쪽 아래 바다 · 첫 새 땅 전 이름표 자리(원래 대륙 그림의 오른쪽 아래 바다, %)
+const CASTLE_ZOOM = 1.45, COMPASS = { x: 0.065, y: 0.86 }, SOON_AT = { x: 91, y: 87 };
 const loadImage = (src) => new Promise((ok, no) => { const i = new Image(); i.decoding = 'async'; i.onload = () => ok(i); i.onerror = () => no(Error('그림을 받지 못했어요: ' + src)); i.src = src; });
 
 // 그림 지도(바탕 그림 · 땅 모양 · 땅 칸) — 하나라도 못 받으면 null(컴퓨터가 그린 대륙으로). 땅 칸은 지도 계산의 기본 땅으로도 쓴다(setDefaultLand).
 //  주소에 ?art=0 이면 쓰지 않는다(비교·시험용).
-//  2026-12-04 세계 지도: land-grid.json 은 240×150 세계(원래 대륙 + grow = 새 대륙 단계). continent.webp·land.png 는 원래 대륙(왼쪽 위 120×75) 그림 그대로 —
-//  art.grid = 원래 대륙 칸(cropGrid) · art.world = 세계 칸(grow 포함). 새 대륙이 열리기 전(단계 0)엔 원래 대륙만 떼어 지금처럼 그린다(MapStage crop).
+//  2026-12-04 세계 지도: land-grid.json 은 240×150 세계(원래 대륙 + grow = 새 땅 단계). continent.webp·land.png 는 원래 대륙(판 가운데 120×75) 그림 그대로 —
+//  art.grid = 원래 대륙 칸(cropGrid) · art.world = 세계 칸(grow 포함). 새 땅이 열리기 전(단계 0)엔 원래 대륙만 떼어 지금처럼 그린다(MapStage crop).
 let artJob = null;
 export function loadMapArt(base) {
   if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('art') === '0') return Promise.resolve(null);
@@ -39,7 +39,7 @@ export function loadMapArt(base) {
   })();
   return artJob;
 }
-// 새 대륙 단계 k 의 세계 그림(2026-12-04): docs/s2/world/world-k.webp(원래 대륙 + 새 대륙 1~k) · land-k.png(그 땅 모양) — 0 이면 원래 대륙 그림.
+// 새 땅 단계 k 의 세계 그림(2026-12-04): docs/s2/world/world-k.webp(원래 대륙 + 새 땅 1~k) · land-k.png(그 땅 모양) — 0 이면 원래 대륙 그림.
 //  한 번 받은 단계는 다시 받지 않는다 · 못 받으면 null(그림 없이 컴퓨터가 그린 세계).
 const stageJobs = new Map();
 export function stageArt(art0, k) {
@@ -72,7 +72,7 @@ export class MapStage {
     this.ro?.observe(host);
   }
   get canvas() { return this.canvases[this.front]; }
-  // 세계 지도(새 대륙이 열려 240×150 전체를 그리는 중)인가
+  // 세계 지도(새 땅이 열려 240×150 전체를 그리는 중)인가
   get world() { return Boolean(this.geo && this.geo.w > HOME_W); }
   destroy() { this.ro?.disconnect(); this.busy = null; clearTimeout(this.whoTimer); }
 
@@ -92,16 +92,16 @@ export class MapStage {
       const sc = this.geo.OW / map.w;
       this.P = provincesWithGrow(map.land, map.w, map.h, art.grid.grow); this.Q = provincesWithGrow(map.land, map.w, map.h, art.grid.grow, OCC_R);
       this.provPath = pathOf(provinceRings(this.P, map.w, map.h), sc);
-      // 다음 새 대륙(아직 바다): 바다 위 점선 + "12월 14일 새 대륙" — 그 칸을 누르면 말풍선
+      // 다음 새 땅(아직 바다): 바다 위 점선 + "12월 14일 새 땅" — 그 칸을 누르면 말풍선
       const nx = nextGrow(art.grid, art.stage);
       if (nx && nx.cells.some((i) => !map.land[i])) { this.next = { ...nx, set: new Set(nx.cells) }; this.nextPath = pathOf(cellRings(nx.cells, map.w, map.h), sc); }
-      // 원래 대륙만 보일 때(첫 새 대륙 전): 점선 없이 바다 위 이름표만 "12월 7일 새 대륙"
-      else if (this.crop) { const n0 = nextGrow(this.art0.world, 0); if (n0) this.next = { k: n0.k, at: n0.at, cells: [], set: new Set(), far: true }; }
+      // 원래 대륙만 보일 때(첫 새 땅 전): 점선 없이 바다 위 이름표만 "12월 7일 새 땅" — 서버가 판을 넓히기 전(지도 파일 120×75)에도
+      else if (art === this.art0 && this.art0.world !== art.grid) { const n0 = nextGrow(this.art0.world, 0); if (n0) this.next = { k: n0.k, at: n0.at, cells: [], set: new Set(), far: true }; }
     }
     this.#soon(map);
   }
-  // 새 대륙 단계(2026-12-04): 0 = 원래 대륙만 떼어 원래 그림으로(crop) · 1~3 = 세계 전체를 그 단계 세계 그림으로(바다 반짝임 모양도).
-  //  세계 그림을 못 받으면 그림 없이(컴퓨터가 그린 세계 — 새 대륙이 안 보이는 것보다 낫다). 지도 판이 세계가 아니면(옛 지도 파일) 그대로.
+  // 새 땅 단계(2026-12-04): 0 = 원래 대륙만 떼어 원래 그림으로(crop) · 1~3 = 세계 전체를 그 단계 세계 그림으로(바다 반짝임 모양도).
+  //  세계 그림을 못 받으면 그림 없이(컴퓨터가 그린 세계 — 새 땅이 안 보이는 것보다 낫다). 지도 판이 세계가 아니면(옛 지도 파일) 그대로.
   async #stage(map) {
     const a0 = this.art0, g = a0?.world;
     if (!g || g === a0.grid || g.w !== map.w || g.h !== map.h) { this.crop = false; return; }
@@ -114,16 +114,18 @@ export class MapStage {
     for (const f of this.fx) f.hidden = !a;
     this.host.classList.toggle('has-art', Boolean(a));
   }
-  // 다음 새 대륙 이름표(바다 위 — 이름표 층, 누르지 않음) · 원래 대륙만 보일 때는 오른쪽 아래 바다(SOON_AT)
+  // 다음 새 땅 이름표(바다 위 — 이름표 층, 누르지 않음) · 원래 대륙만 보일 때는 오른쪽 아래 바다(SOON_AT)
   #soon(map) {
-    let el = this.labelBox.querySelector('.s2-soon');
+    for (const el of this.labelBox.querySelectorAll('.s2-soon')) el.remove();
     const nx = this.next;
-    if (!nx) { el?.remove(); return; }
-    if (!el) { el = h('div', { class: 's2-soon' }, h('b'), h('small', null, '새 대륙')); this.labelBox.prepend(el); }
-    el.querySelector('b').textContent = nx.at ? kstDate(nx.at) : '곧';
-    if (nx.far) { el.style.left = `${SOON_AT.x}%`; el.style.top = `${SOON_AT.y}%`; return; }
-    const i = pole(map.w, map.h, (c) => nx.set.has(c), nx.cells[0]);
-    el.style.left = `${((((i % map.w) + 0.5) / map.w) * 100).toFixed(2)}%`; el.style.top = `${(((Math.floor(i / map.w) + 0.5) / map.h) * 100).toFixed(2)}%`;
+    if (!nx) return;
+    const put = (x, y) => { const el = h('div', { class: 's2-soon' }, h('b', null, nx.at ? kstDate(nx.at) : '곧'), h('small', null, '새 땅')); el.style.left = `${x}%`; el.style.top = `${y}%`; this.labelBox.prepend(el); };
+    if (nx.far) { put(SOON_AT.x, SOON_AT.y); return; }
+    // 이어진 땅·섬마다 하나씩(작은 섬은 뺌)
+    for (const cells of blobsOf(nx.cells, map.w, map.h, 300)) {
+      const set = new Set(cells), i = pole(map.w, map.h, (c) => set.has(c), cells[0]);
+      put((((i % map.w) + 0.5) / map.w * 100).toFixed(2), ((Math.floor(i / map.w) + 0.5) / map.h * 100).toFixed(2));
+    }
   }
   #draw(canvas, F, map) {
     const t0 = performance.now(), g = this.geo, cx = canvas.getContext('2d');
@@ -185,7 +187,7 @@ export class MapStage {
   async setMap(map, { animate = true } = {}) {
     const first = !this.map;
     await this.#stage(map);
-    // 첫 새 대륙 전: 원래 대륙(왼쪽 위 120×75)만 떼어 그린다 — 지금 지도와 똑같이
+    // 첫 새 땅 전: 원래 대륙(판 가운데 120×75)만 떼어 그린다 — 지금 지도와 똑같이
     if (this.crop) map = cropMap(map, this.art0.grid.w, this.art0.grid.h);
     this.#ensureGeo(map);
     // 그림 지도면 지방째로 본 지도(provinceView)를 그리고 이름·성·말풍선도 그것을 따른다 · 칸 자료(map)는 그대로
@@ -245,7 +247,7 @@ export class MapStage {
     cx.restore();
     this.#castles(cx, map, S, k8 * z);
   }
-  // 나침반(오른쪽 아래 바다 · 원래 대륙 그림은 오른쪽 가운데 큰 만 · 세계 지도는 COMPASS 자리 — 네 대륙 사이 바다)
+  // 나침반(오른쪽 아래 바다 · 원래 대륙 그림은 오른쪽 가운데 큰 만 · 세계 지도는 COMPASS 자리 — 왼쪽 아래 바다)
   #compass(cx, CW, CH, k8, art = false, world = false) {
     cx.save();
     if (world) cx.translate(CW * COMPASS.x, CH * COMPASS.y); else cx.translate(CW - 58 * k8, art ? CH * 0.48 : CH - 58 * k8); cx.strokeStyle = 'rgba(48,62,70,.7)'; cx.fillStyle = 'rgba(247,240,222,.75)'; cx.lineWidth = 1.2 * k8;
@@ -377,7 +379,7 @@ export class MapStage {
       const by = (parseFloat(el.style.top) / 100) * H, bw = el.offsetWidth, bh = el.offsetHeight, bx0 = (parseFloat(el.style.left) / 100) * W, bx = Math.max(bw / 2 + 2, Math.min(W - bw / 2 - 2, bx0));
       if (bx !== bx0) el.style.left = `${((bx / W) * 100).toFixed(2)}%`; // 지도 가장자리에서 잘리지 않게
       const r = { l: bx - bw / 2, r: bx + bw / 2, t: by, b: by + bh };
-      // 깃발이 먼저 놓인 이름·깃발과 겹치면 숨긴다(땅 넓은 DJ 부터 놓음 — 새 대륙이 열려 작은 화면에 이름이 몰릴 때 · 누르면 말풍선 · 크게 보기에선 보인다)
+      // 깃발이 먼저 놓인 이름·깃발과 겹치면 숨긴다(땅 넓은 DJ 부터 놓음 — 새 땅이 열려 작은 화면에 이름이 몰릴 때 · 누르면 말풍선 · 크게 보기에선 보인다)
       if (placed.some((p) => !p.castle && r.l < p.r + 2 && r.r > p.l - 2 && r.t < p.b + 2 && r.b > p.t - 2)) { el.classList.add('is-off'); continue; }
       placed.push(r);
     }
@@ -393,8 +395,8 @@ export class MapStage {
     const soon = o === -2 && this.next?.set?.has(i);
     if (o < 0 && o !== WILD && !soon) { el.hidden = true; return false; }
     if (soon) {
-      // 다음 새 대륙(아직 바다): "새 대륙 · 12월 14일 0시에 생겨요"
-      el.querySelector('b').textContent = '새 대륙';
+      // 다음 새 땅(아직 바다): "새 땅 · 12월 14일 0시에 생겨요"
+      el.querySelector('b').textContent = '새 땅';
       el.querySelector('small').textContent = this.next.at ? `${kstDate(this.next.at)} 0시에 생겨요` : '곧 생겨요';
       el.style.setProperty('--dj', 'rgb(120, 170, 200)');
       el.style.left = `${(fx * 100).toFixed(2)}%`; el.style.top = `${(fy * 100).toFixed(2)}%`;

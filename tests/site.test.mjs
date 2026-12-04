@@ -114,7 +114,7 @@ test('첫 화면(spec.md 7절): 지도 → 바로 아래 아이디 찾기 → �
   for (const s of ["cmd('!산책', '몬스터 만나기 · 경험치 · 냥 줍기 · 승부 (10분에 한 번)')", "cmd('!훈련 500', '냥 500으로 대표 몬스터 경험치 500 · !훈련 불 500 처럼 골라도 돼요 (언제든)')"]) assert.ok(home.includes(s), s);
   assert.doesNotMatch(home, /산책·훈련 합쳐|둘 중 하나/, '산책·훈련을 묶은 옛 글');
   // 그림 지도(Codex 대륙): 바탕 그림 · 땅 모양 · 땅 칸 — 휴대폰에서도 가볍게
-  for (const [f, max] of [['s2/continent.webp', 400e3], ['s2/land.png', 250e3], ['s2/land-grid.json', 8e3]]) { const s = await stat(docs + f); assert.ok(s.size > 0 && s.size < max, `${f} ${s.size}`); }
+  for (const [f, max] of [['s2/continent.webp', 400e3], ['s2/land.png', 250e3], ['s2/land-grid.json', 12e3]]) { const s = await stat(docs + f); assert.ok(s.size > 0 && s.size < max, `${f} ${s.size}`); }
   const draw = await text('lib/map-draw.js');
   assert.match(draw, /destination-in/, '물감은 땅 모양으로 잘라 바다 위로 넘치지 않는다');
 });

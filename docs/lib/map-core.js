@@ -10,9 +10,9 @@
 //     Codex 지도 그림(land_mask)이 오면 서버가 바다를 -2 로 넣어야 사이트가 같은 모양을 그린다.
 // 청취자 정보는 다루지 않는다(DJ 이름·땅 비율·경계·식민지만).
 
-// 지도 판(2026-12-04 넓힘 — 영토 서버 map.mjs 와 같게): 240×150. 원래 대륙은 왼쪽 위 HOME_W×HOME_H(120×75) 자리 그대로,
-//  나머지는 바다였다가 12/7 · 12/14 · 12/21 0시에 새 대륙이 열린다(docs/s2/land-grid.json grow · growAt — 서버 tr_grow 와 같은 칸).
-export const GW = 240, GH = 150, HOME_W = 120, HOME_H = 75;
+// 지도 판(2026-12-04 넓힘 — 영토 서버 map.mjs 와 같게): 240×150. 원래 대륙(HOME_W×HOME_H = 120×75)은 판 가운데 (HOME_X, HOME_Y) 자리,
+//  나머지는 바다였다가 12/7 · 12/14 · 12/21 0시에 본토에 이어진 땅과 섬이 열린다(docs/s2/land-grid.json grow · growAt — 서버 tr_grow 와 같은 칸).
+export const GW = 240, GH = 150, HOME_W = 120, HOME_H = 75, HOME_X = 60, HOME_Y = 37;
 export const SEA = -2, WILD = -1;
 export const S2_START = Date.parse('2026-12-01T00:00:00+09:00');
 export const S2_END = Date.parse('2026-12-31T23:59:59+09:00');
@@ -109,21 +109,21 @@ export function nextGrow(grid, stage) {
   for (let i = 0; i < grid.grow.length; i++) if (grid.grow[i] === k) cells.push(i);
   return cells.length ? { k, at: grid.growAt?.[k - 1] ?? null, cells } : null;
 }
-// 지도의 왼쪽 위 w×h 만 떼어 본 지도(새 대륙이 열리기 전 — 원래 대륙만 보여 줄 때): 칸 자료·이름·%는 그대로, 기지(cap) 번호만 새 판 번호로
+// 지도에서 (ox, oy) 부터 w×h 만 떼어 본 지도(첫 새 땅이 열리기 전 — 원래 대륙만 보여 줄 때): 칸 자료·이름·%는 그대로, 기지(cap) 번호만 새 판 번호로
 //  (그 자리 밖 기지는 없음) · 판이 이미 w×h 이하면 그대로
-export function cropMap(map, w = HOME_W, h = HOME_H) {
+export function cropMap(map, w = HOME_W, h = HOME_H, ox = HOME_X, oy = HOME_Y) {
   if (!map || (map.w <= w && map.h <= h)) return map;
-  const N = w * h, at = (i) => (Math.floor(i / w)) * map.w + (i % w);
+  const N = w * h, at = (i) => (Math.floor(i / w) + oy) * map.w + (i % w) + ox;
   const land = new Uint8Array(N), owner = new Int16Array(N), col = new Int16Array(N);
   for (let i = 0; i < N; i++) { const j = at(i); land[i] = map.land[j]; owner[i] = map.owner[j]; col[i] = map.col[j]; }
-  const cap = (c) => { if (c === null || c === undefined) return null; const x = c % map.w, y = Math.floor(c / map.w); return x < w && y < h ? y * w + x : null; };
+  const cap = (c) => { if (c === null || c === undefined) return null; const x = c % map.w - ox, y = Math.floor(c / map.w) - oy; return x >= 0 && y >= 0 && x < w && y < h ? y * w + x : null; };
   return { ...map, w, h, N, land, owner, col, djs: map.djs.map((d) => ({ ...d, cap: cap(d.cap) })), cropped: { w: map.w, h: map.h } };
 }
-// 땅 칸 지도(landFromGrid)의 왼쪽 위 w×h(새 땅 표시 없이)
-export function cropGrid(grid, w = HOME_W, h = HOME_H) {
+// 땅 칸 지도(landFromGrid)의 (ox, oy) 부터 w×h(새 땅 표시 없이)
+export function cropGrid(grid, w = HOME_W, h = HOME_H, ox = HOME_X, oy = HOME_Y) {
   if (!grid || (grid.w <= w && grid.h <= h)) return grid;
   const land = new Uint8Array(w * h);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) land[y * w + x] = grid.land[y * grid.w + x];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) land[y * w + x] = grid.land[(y + oy) * grid.w + x + ox];
   return { w, h, land };
 }
 // 한국 시각 "12월 8일"
@@ -502,17 +502,18 @@ export const PROV_R = 5.2, PROV_TAKE = 0.4;
 class Heap { constructor() { this.a = []; } push(v, k) { const a = this.a; a.push([v, k]); let i = a.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (a[p][0] <= a[i][0]) break; [a[p], a[i]] = [a[i], a[p]]; i = p; } }
   pop() { const a = this.a, top = a[0], last = a.pop(); if (a.length) { a[0] = last; let i = 0; for (;;) { const l = i * 2 + 1, r = l + 1; let m = i; if (l < a.length && a[l][0] < a[m][0]) m = l; if (r < a.length && a[r][0] < a[m][0]) m = r; if (m === i) break; [a[m], a[i]] = [a[i], a[m]]; i = m; } } return top; } get size() { return this.a.length; } }
 // 땅 칸 → 지방 번호(바다 -1): 고르게 흩은 씨앗(서로 PROV_R 칸 넘게 떨어짐 · 늘 같은 자리)에서 굽은 거리로 넓힌다(경계가 곧은 칸 선이 아니게)
+//  세계 판(240×150)에서는 원래 대륙 왼쪽 위를 (0, 0) 으로 세어 무늬를 정한다 — 새 땅이 열려도 원래 대륙 지방 모양이 그대로다
 export function provincesOf(land, w, h, r = PROV_R) {
-  const N = w * h, nb4 = neighbors(w, h), cand = [];
+  const N = w * h, nb4 = neighbors(w, h), cand = [], ox = w === GW && h === GH ? HOME_X : 0, oy = ox ? HOME_Y : 0;
   for (let i = 0; i < N; i++) if (land[i]) cand.push(i);
-  cand.sort((a, b) => hash(a % w, (a / w) | 0, 404) - hash(b % w, (b / w) | 0, 404));
+  cand.sort((a, b) => hash(a % w - ox, ((a / w) | 0) - oy, 404) - hash(b % w - ox, ((b / w) | 0) - oy, 404));
   const seeds = [], r2 = r * r;
   for (const i of cand) { const x = i % w, y = (i / w) | 0; if (!seeds.some((s) => { const dx = s % w - x, dy = ((s / w) | 0) - y; return dx * dx + dy * dy < r2; })) seeds.push(i); }
   const id = new Int16Array(N).fill(-1), dist = new Float64Array(N).fill(Infinity), q = new Heap();
   seeds.forEach((s, k) => { dist[s] = 0; id[s] = k; q.push(0, s); });
   while (q.size) {
     const [d, c] = q.pop(); if (d > dist[c]) continue;
-    nb4(c, (n) => { if (!land[n]) return; const x = n % w, y = (n / w) | 0, nd = d + 0.55 + fbm(x * 0.35, y * 0.35, 515, 2) * 0.9; if (nd < dist[n]) { dist[n] = nd; id[n] = id[c]; q.push(nd, n); } });
+    nb4(c, (n) => { if (!land[n]) return; const x = n % w - ox, y = ((n / w) | 0) - oy, nd = d + 0.55 + fbm(x * 0.35, y * 0.35, 515, 2) * 0.9; if (nd < dist[n]) { dist[n] = nd; id[n] = id[c]; q.push(nd, n); } });
   }
   // 씨앗에 닿지 못한 땅(물 건너 작은 섬): 덩어리마다 지방 하나
   let n = seeds.length;
@@ -554,6 +555,16 @@ export function provincesWithGrow(land, w, h, grow, r = PROV_R) {
     seeds.push(...Q.seeds); n += Q.n;
   }
   return { id, n, seeds };
+}
+// 칸 묶음 → 이어진 덩어리들(min 칸 이상, 큰 것부터) — 다음 새 땅 이름표를 땅·섬마다 하나씩
+export function blobsOf(cells, w, h, min = 1) {
+  const left = new Set(cells), nb4 = neighbors(w, h), out = [];
+  for (const s of cells) {
+    if (!left.delete(s)) continue;
+    const q = [s]; for (let k = 0; k < q.length; k++) nb4(q[k], (n) => { if (left.delete(n)) q.push(n); });
+    if (q.length >= min) out.push(q);
+  }
+  return out.sort((a, b) => b.length - a.length);
 }
 // 칸 묶음을 두르는 부드러운 고리(칸 단위 — 다음 새 땅 점선)
 export function cellRings(cells, w, h) {
