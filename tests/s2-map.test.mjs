@@ -331,21 +331,27 @@ test('새 땅이 생겨도 원래 지방은 그대로(provincesWithGrow): 원래
   assert.equal(P.seeds.length, P.n);
 });
 
-test('식민지는 지방째 칠하기에 묻히지 않는다(2026-12-04 사용자 "지도에는 다미 땅에 식민지가 안보이는데"): 식민지 칸은 칸 그대로 이긴 DJ · 원래 주인도 남고 · 덩어리마다 깃발 하나', () => {
-  const w = 24, h = 14, N = w * h, P = mc.provincesOf(new Uint8Array(N).fill(1), w, h);
-  const owner = Array(N).fill(1), col = Array(N).fill(-1), blob = [];
-  for (let y = 5; y < 8; y++) for (let x = 9; x < 11; x++) blob.push(y * w + x); // 6칸 식민지(2 가 1 한테서 빼앗음)
-  for (const i of blob) { owner[i] = 2; col[i] = 1; }
-  owner[2 * w + 20] = 2; // 2 의 기지(멀리)
-  const m = mc.parseMap({ grid: { w, h }, owner: mc.encodeRle(owner), col: mc.encodeRle(col), djs: [{ id: 1, name: '먼치', color: '#e34948', cap: 0 }, { id: 2, name: '구름빵', color: '#2f6fd0', cap: 2 * w + 20 }] });
-  const v = mc.provinceView(m, P);
-  for (const i of blob) { assert.equal(v.owner[i], 1, `식민지 칸 ${i} 는 이긴 DJ(차례 1)`); assert.equal(v.col[i], 0, '원래 주인 표시가 남는다'); }
-  assert.ok([...v.owner].filter((o) => o === 0).length > N / 2, '원래 주인 땅은 그대로 넓게');
-  const F = mc.colonyFlags(v);
-  assert.equal(F.length, 1); assert.equal(F[0].ruler, 1); assert.equal(F[0].from, 0); assert.equal(F[0].cells, 6);
-  assert.ok(blob.includes(Math.floor(F[0].y * h) * w + Math.floor(F[0].x * w)), '깃발은 식민지 안');
-  // 4칸 아래 부스러기는 깃발 없음 · 같은 DJ 깃발이 4칸 안에 둘이면 큰 것만
-  assert.equal(mc.colonyFlags(v, 7).length, 0);
+test('식민지는 전쟁 게임 지도처럼(2026-12-04 사용자 "더 깔끔하게"): 나라는 원래 주인 땅 통째 · 뺏긴 곳은 점령(occ = 차지한 DJ) 고을 · 성 있는 고을은 빼고 · 5칸 아래는 안 보임', () => {
+  const w = 40, h = 24, N = w * h, land = new Uint8Array(N).fill(1), P = mc.provincesOf(land, w, h), Q = mc.provincesOf(land, w, h, mc.OCC_R);
+  const make = (cells) => {
+    const owner = Array(N).fill(0), col = Array(N).fill(-1);
+    for (let i = 0; i < N; i++) if (i % w >= 30) owner[i] = 1; // 왼쪽 30칸 = 먼치, 오른쪽 = 구름빵
+    for (const i of cells) { owner[i] = 1; col[i] = 0; }
+    const ids = (a) => mc.encodeRle(a.map((v) => (v >= 0 ? v + 1 : v)));
+    return mc.provinceView(mc.parseMap({ grid: { w, h }, owner: ids(owner), col: ids(col), djs: [{ id: 1, name: '먼치', color: '#e34948', cap: 2 * w + 2 }, { id: 2, name: '구름빵', color: '#2f6fd0', cap: 2 * w + 37 }] }), P, Q);
+  };
+  const blob = []; for (let y = 10; y < 14; y++) for (let x = 12; x < 16; x++) blob.push(y * w + x); // 16칸 식민지
+  const v = make(blob), occ = [...v.occ.keys()].filter((i) => v.occ[i] >= 0);
+  for (const i of blob) assert.equal(v.owner[i], 0, '나라는 원래 주인(먼치) 그대로');
+  assert.ok(occ.length >= 8 && occ.length <= 40, `점령 ${occ.length}칸 — 뺏긴 만큼쯤`);
+  assert.ok(occ.every((i) => v.occ[i] === 1 && v.owner[i] === 0), '먼치 나라 안에서 구름빵이 차지'); assert.ok(occ.some((i) => blob.includes(i)), '뺏긴 자리에');
+  const O = mc.occupiedOf(v); assert.equal(O.length, 1); assert.equal(O[0].from, 0); assert.equal(O[0].ruler, 1); assert.ok(O[0].rings.length >= 1);
+  assert.ok(make(blob.slice(0, 4)).occ.every((o) => o < 0), '4칸은 빗금 없음'); assert.ok(make([]).occ.every((o) => o < 0)); assert.deepEqual(mc.occupiedOf(make([])), []);
+});
+test('지도 소식: 0.0% 는 "조금" 으로(땅 2칸 = 0.04% 가 +0.0% 로 잘려 나오던 것) · 10.0% 는 그대로', () => {
+  assert.equal(mc.feedLine('먼치 · 보스 토벌 성공 · 땅 +0.0% → 15.9%'), '먼치 · 보스 토벌 성공 · 땅 조금 넓힘 → 15.9%');
+  assert.equal(mc.feedLine('먼치 vs 구름빵 영지전 · 먼치 승 · 구름빵 땅 0.0%를 식민지로'), '먼치 vs 구름빵 영지전 · 먼치 승 · 구름빵 땅 조금을 식민지로');
+  assert.equal(mc.feedLine('구름빵 땅 10.0%를 식민지로 · 땅 +0.1%'), '구름빵 땅 10.0%를 식민지로 · 땅 +0.1%');
 });
 test('남은 날(한국 날짜): 시작 전 · 시즌 중 · 마지막 날 · 끝', () => {
   const m = { startsAt: mc.S2_START, endsAt: mc.S2_END };
