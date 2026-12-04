@@ -374,7 +374,8 @@ export class MapStage {
       el.classList.add('is-banner'); el.style.fontSize = ''; el.style.setProperty('--rot', '0deg');
       if (hasCap) { const p = castle(c); el.style.left = `${((p.x / W) * 100).toFixed(2)}%`; el.style.top = `${(((p.y + 7.5 * u) / H) * 100).toFixed(2)}%`; }
       // 깃발 네모는 놓일 자리로 셈한다(옮겨 가는 0.6초 동안의 화면 자리가 아니라 — 가로 가운데 · 위 = top)
-      const bx = (parseFloat(el.style.left) / 100) * W, by = (parseFloat(el.style.top) / 100) * H, bw = el.offsetWidth, bh = el.offsetHeight;
+      const by = (parseFloat(el.style.top) / 100) * H, bw = el.offsetWidth, bh = el.offsetHeight, bx0 = (parseFloat(el.style.left) / 100) * W, bx = Math.max(bw / 2 + 2, Math.min(W - bw / 2 - 2, bx0));
+      if (bx !== bx0) el.style.left = `${((bx / W) * 100).toFixed(2)}%`; // 지도 가장자리에서 잘리지 않게
       const r = { l: bx - bw / 2, r: bx + bw / 2, t: by, b: by + bh };
       // 깃발이 먼저 놓인 이름·깃발과 겹치면 숨긴다(땅 넓은 DJ 부터 놓음 — 새 대륙이 열려 작은 화면에 이름이 몰릴 때 · 누르면 말풍선 · 크게 보기에선 보인다)
       if (placed.some((p) => !p.castle && r.l < p.r + 2 && r.r > p.l - 2 && r.t < p.b + 2 && r.b > p.t - 2)) { el.classList.add('is-off'); continue; }
