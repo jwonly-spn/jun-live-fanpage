@@ -86,7 +86,7 @@ function mapHero(app) {
   const legend = h('ul', { class: 's2-legend', 'aria-label': '지도 보는 법' },
     h('li', null, h('i', { class: 'lg-wild' }), '숲(아무도 없는 땅 — 보스를 잡으면 우리 땅)'),
     h('li', null, h('i', { class: 'lg-dj' }), 'DJ 땅(물감으로 칠해요)'),
-    h('li', null, h('i', { class: 'lg-col' }), '식민지(이긴 DJ 색으로 칠하고 깃발을 꽂아요)'),
+    h('li', null, h('i', { class: 'lg-col' }), '식민지(빗금 — 차지한 DJ 색)'),
     h('li', null, h('i', { class: 'lg-tap' }), '땅을 누르면 누구 땅인지 보여요'),
     h('li', null, h('i', { class: 'lg-cap' }), '성 = 기지 1%(식민지가 되지 않아요)'));
   const el = h('section', { class: 's2-map-hero', 'aria-labelledby': 's2-title' }, h('div', { class: 's2-map-wrap' }, head, hud, frame, bigOpen), h('div', { class: 's2-under' }, hint, legend));
@@ -354,7 +354,7 @@ function howSection(app) {
     h('ol', { class: 's2-how-list' },
       card('flag', '보스 토벌', '방송을 시작하고 30분 뒤부터 30분마다 보스가 나와요(2시간 방송이면 3번).', '대표 몬스터로 참전해 이기면 숲의 일부가 우리 땅, 지면 땅이 줄어요(하루 첫 실패만). 사람이 적으면 버프를 받아요. 아무도 못 싸운 보스는 그냥 지나가요. 그날 첫 승리는 땅이 4배, 둘째는 2배예요.'),
       card('swords', '영지전', '다른 방송과 냥을 걸고 겨뤄요(가위바위보 · 하나빼기 · 몬스터 대전).', '이기면 진 방송 땅의 10%(+판돈 1만 냥마다 5%, 최대 25%)가 우리 식민지가 돼요.', '방송 중에는 1시간마다 우리 방 대표팀 5마리가 다른 방 대표팀과 저절로 겨뤄요(자동 영지전). 이기면 식민지가 생기고, 져도 땅을 잃지 않아요.'),
-      card('map', '식민지와 독립', '식민지는 이긴 DJ 색으로 칠해요. 지도에서 땅을 누르면 누구 땅인지, 원래 누구 땅이었는지 보여요.', '진 DJ가 나중에 그 DJ를 이기면 식민지를 모두 되찾아요. 기지 1%는 식민지가 되지 않아요.'),
+      card('map', '식민지와 독립', '식민지는 이긴 DJ 색 빗금으로 칠해요. 지도에서 빗금을 누르면 누구 식민지인지 보여요.', '진 DJ가 나중에 그 DJ를 이기면 식민지를 모두 되찾아요. 기지 1%는 식민지가 되지 않아요.'),
       card('trophy', '1등 상', '12월 31일에 땅이 가장 넓은 DJ에게 먼치킨 한 달 무료 이용권과 상금 486스푼을 드려요.')),
     h('div', { class: 's2-cmds' },
       h('h3', null, '청취자는 방송 채팅에서'),
