@@ -11,3 +11,6 @@ p { margin: 0 0 12px; font-size: 16px; }
 .hint { color: var(--sub); font-size: 13.5px; }
 body[data-state="ok"] h1 { color: var(--ok); }
 body[data-state="fail"] h1 { color: var(--accent-text); }
+/* 휴대폰 먼치킨(먼치킨.com/bot)에서 연결했을 때만 — 돌아가는 단추(주황 하나) */
+.back { display: block; margin: 20px 0 16px; padding: 14px 20px; border-radius: 16px; background: var(--accent); color: #16110d; font-size: 17px; font-weight: 800; line-height: 1.4; text-decoration: none; }
+.back:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
