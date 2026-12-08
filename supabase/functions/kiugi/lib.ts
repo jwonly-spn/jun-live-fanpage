@@ -562,3 +562,28 @@ export async function verify(b: unknown, now: number) {
   if (!valid) throw fail(403, '기기 확인에 실패했어요.');
   return await sha256hex(decode64url(b.publicKey));
 }
+
+// 게임 기기(2026-12-09 — 봇 저장소 웹 봇 계획 2-5, 사용자 "지금 바로, 근데 따로 안 잡히게"): 한 회원의 PC·휴대폰(웹) 기기를 한 DJ 로.
+//  DB 함수 jl_game_device(봇 저장소 server/webbot/sql/20261209_device_alias_up.sql)가 서명한 기기 → 그 회원의 대표 기기(게임 기기)를 준다(회원 아님·기기 하나면 그대로).
+//  키우기 페이지(kg_pages)·보스전 보기(kg_fights)는 게임 기기로 · 승인·한도·요청 번호는 서명한 기기 그대로(handler.ts upload·fightWrite).
+//  기억(함수 한 벌 안): 묶인 답(다른 기기)만 5분 · 자기 자신 답은 기억하지 않는다(다른 기기가 대표가 되면 바로 따라가게)
+//  · 못 물으면(던짐·이상한 답) 서명한 기기 그대로(지금과 같다 — 올리기가 멈추지 않음)·기억하지 않음 · 기록은 1분에 한 번. 영토·대항전 함수(machine.mjs)와 같은 코드.
+export const GAME_CACHE_MS = 5 * 60000, GAME_CACHE_MAX = 1000;
+const HEX64 = /^[0-9a-f]{64}$/;
+export const isDeviceId = (v: unknown): v is string => typeof v === 'string' && HEX64.test(v);
+export function gameDeviceCache(call: (device: string, now: number) => Promise<unknown>,
+  { now = () => Date.now(), log = (e: unknown) => console.error('jl_game_device', (e as any)?.message || e), max = GAME_CACHE_MAX }: { now?: () => number; log?: (e: unknown) => void; max?: number } = {}) {
+  const memo = new Map<string, { main: string; at: number }>();
+  let loggedAt = -Infinity;
+  const warn = (e: unknown) => { const t = now(); if (t - loggedAt >= 60000) { loggedAt = t; try { log(e); } catch { /* 기록 실패는 무시 */ } } };
+  return async (device: string): Promise<string> => {
+    const t = now(), hit = memo.get(device);
+    if (hit && t - hit.at < GAME_CACHE_MS) return hit.main;
+    if (hit) memo.delete(device);
+    let out: unknown;
+    try { out = await call(device, t); } catch (e) { warn(e); return device; }
+    if (!isDeviceId(out)) { warn(new Error('jl_game_device: bad answer')); return device; }
+    if (out !== device) { memo.set(device, { main: out, at: t }); while (memo.size > max) memo.delete(memo.keys().next().value as string); }
+    return out;
+  };
+}

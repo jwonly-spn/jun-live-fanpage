@@ -37,6 +37,9 @@ const NO_PERSON = '이 아이디를 찾을 수 없어요. 이번 시즌 아이�
 //  보스전 보기(kg_fights): fight(device, liveKey, k) / fightById(id) → 줄 | null · insertFight(row) → 'ok' | 'exists'(같은 판·같은 id 가 이미 있음)
 //   updateFight(id, {phase, updated}, patch) → 줄이 본 그대로일 때만 바꾸고 true | false · liveFights(now, joinFrom, slug?) → 목록 칸 줄(slug 를 주면 그 주소의 판만 · expires 전 · 싸우는 중은 끝 전 · 모집 중은 마감 ≥ joinFrom)
 //   cleanFights(now)(expires 지난 줄 지우기) · pagesOf(slugs) → [{slug, device_id, updated, name, main}]
+//  gameDevice(device)(있으면 — 2026-12-09 웹 봇 계획 2-5) → 게임 기기(한 회원의 대표 기기 — index.ts 는 DB 함수 jl_game_device · lib.ts gameDeviceCache).
+//   키우기 페이지·보스전 판(pageByDevice·createPage·fight·판 줄 device_id)은 게임 기기로, 승인(device)·한도(hit)·요청 번호(nonce)는 서명한 기기로.
+//   없거나 못 물으면 서명한 기기 그대로(지금과 같다).
 export function createHandler(store: Record<string, any>, opts: Record<string, any> = {}) {
   const now: () => number = opts.now || Date.now;
   const random: (n: number) => Uint8Array = opts.random || ((n: number) => crypto.getRandomValues(new Uint8Array(n)));
@@ -100,6 +103,11 @@ export function createHandler(store: Record<string, any>, opts: Record<string, a
     later((async () => putSnap('home.json', await buildHome()))());
   }
   const approved = (dev: any) => dev?.state === 'approved' && !dev.review;
+  // 서명한 기기 → 게임 기기(위 store 약속 gameDevice). 없거나 던지거나 이상한 답이면 서명한 기기 그대로.
+  async function gameOf(device: string) {
+    if (typeof store.gameDevice !== 'function') return device;
+    try { const g = await store.gameDevice(device); return v.isDeviceId(g) ? g : device; } catch { return device; }
+  }
   // 캐릭터 이름을 가진 페이지를 다른 기기가 넘겨받아도 되는지(2026-10-20 — PC 를 바꾼 DJ 가 60일 동안 409 만 받던 것). 둘 중 하나면 넘겨받는다:
   //  · 이름 주인 기기가 승인 상태가 아님(관리 화면에서 차단·대기, 심사용, 기록 없음) — PC 를 바꾼 DJ 는 운영자가 옛 PC 를 차단하면 바로 이어 간다
   //  · 60일 동안 아무것도 올리지 않음(가끔 도는 정리를 기다리지 않는다)
@@ -298,7 +306,9 @@ export function createHandler(store: Record<string, any>, opts: Record<string, a
     // 시즌 2(2026-11-15): v3(몬스터) 를 받고, 시즌 1 v2(옷)는 2026-12-01 0시(한국)부터 받지 않는다(lib.ts snapshot)
     const snap = v.snapshot(b.payload, at, v2Until);
     if (chance() < 0.02) later(store.expire(at - v.KEEP_MS));
-    let found = await store.pageByDevice(device);
+    // 페이지는 게임 기기에 묶는다(한 회원의 PC·휴대폰이 한 페이지 — 요청 번호 뒤에 한 번 묻는다)
+    const gameDevice = await gameOf(device);
+    let found = await store.pageByDevice(gameDevice);
     // 끄면(또는 키우기를 끄면) 내용만 지운다. 주소·캐릭터 이름은 이 기기에 그대로 묶어 둔다(다시 켜면 같은 주소).
     // 끈 채로도 마지막으로 올린 때(seen)는 적는다 — 60일 동안 아무것도 안 올리면 캐릭터 이름을 놓아준다.
     if (!snap.enabled) {
@@ -316,9 +326,9 @@ export function createHandler(store: Record<string, any>, opts: Record<string, a
     }
     for (let i = 0; !found && i < 6; i++) {
       const slug = v.makeSlug(random);
-      const r = await store.createPage({ slug, device_id: device, created: at });
+      const r = await store.createPage({ slug, device_id: gameDevice, created: at });
       if (r === 'ok') found = { slug, updated: null };
-      else if (r === 'device') found = await store.pageByDevice(device);
+      else if (r === 'device') found = await store.pageByDevice(gameDevice);
     }
     if (!found) throw v.fail(503, '잠시 문제가 생겼어요. 조금 뒤에 다시 올려요.');
     // 지난번 사람 목록과 비교해 "새로 꾸민 때"를 붙이고, 메인 페이지 요약을 만든다(이번 시즌 하트 받은 사람 카드 hot 도 — 지난 목록과 하트 줄을 함께 묻는다)
@@ -370,12 +380,14 @@ export function createHandler(store: Record<string, any>, opts: Record<string, a
       if (v.bytes(JSON.stringify(p.script ?? null)) > v.FIGHT_MAX_BYTES) throw v.fail(413, '보스전 대본이 너무 커요.');
       script = v.fightScript(p.script);
     } else if (action === 'fight-land') land = v.fightLand(p.land);
-    const page = await store.pageByDevice(device);
+    // 판은 게임 기기에 묶는다(한 회원의 PC·휴대폰이 한 판 — 요청 번호 뒤에 한 번 묻는다)
+    const gameDevice = await gameOf(device);
+    const page = await store.pageByDevice(gameDevice);
     if (!page) throw v.fail(409, '키우기 사이트에 먼저 올려 주세요.');
     fightClean(at);
-    const base = { device_id: device, slug: page.slug, live_key: key.liveKey, k: key.k };
+    const base = { device_id: gameDevice, slug: page.slug, live_key: key.liveKey, k: key.k };
     for (let tries = 0; tries < 4; tries++) {
-      const row = await store.fight(device, key.liveKey, key.k);
+      const row = await store.fight(gameDevice, key.liveKey, key.k);
       const live = row && row.expires > at ? row : null;
       const updated = Math.max(at, (Number(row?.updated) || 0) + 1);
       // 새 판(없거나 지난 판 자리에): 등장이면 모집 중, 대본이면 등장이 있었던 것으로

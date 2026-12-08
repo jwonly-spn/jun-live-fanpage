@@ -4,6 +4,8 @@
 // 표: kg_pages(supabase/kiugi.sql + kiugi-stage2.sql), kg_hearts·kg_heart_votes·함수 kg_heart(kiugi-stage2.sql),
 //  kg_fights(보스전 보기 — 함수 v4, supabase/migrations/20261118_kg_fights.sql: 판 줄에는 기기 번호·방송 열쇠(방송 번호의 sha256 앞 32자)·보스·참전 수·대본(키우기 아이디만)·땅 결과·시각만).
 // 함께 쓰는 것: junlive_devices·junlive_access_nonces(승인 서버), fp_hit·junlive_secrets(팬페이지 schema.sql).
+// 게임 기기(2026-12-09 — 봇 저장소 웹 봇 계획 2-5): 한 회원의 PC·휴대폰(웹) 기기를 한 DJ 로. DB 함수 jl_game_device(봇 저장소 server/webbot/sql/20261209_device_alias_up.sql —
+//  이 함수보다 먼저 올린다. 없으면 서명한 기기 그대로)가 서명한 기기 → 대표 기기를 준다. kg_pages·kg_fights 는 게임 기기로, 승인·한도·요청 번호는 서명한 기기로(handler.ts).
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import * as v from './lib.ts';
 import { createHandler } from './handler.ts';
@@ -39,12 +41,18 @@ const store = {
     console.error(error); throw v.fail(503, BROKEN);
   },
   device: (id: string) => q(db.from('junlive_devices').select('state,review').eq('id', id).maybeSingle()),
+  // 서명한 기기 → 게임 기기(위 머리말). 못 물으면 서명한 기기 그대로(lib.ts gameDeviceCache — 묶인 답만 5분 기억).
+  gameDevice: v.gameDeviceCache(async (device: string, now: number) => {
+    const { data, error } = await db.rpc('jl_game_device', { p_device: device, p_now: now });
+    if (error) throw new Error(error.message || 'jl_game_device');
+    return data;
+  }),
   devicesOf: async (ids: string[]) => {
     const out: Record<string, any> = {};
     for (const part of chunks(ids, 100)) for (const d of await q(db.from('junlive_devices').select('id,state,review').in('id', part))) out[d.id] = d;
     return out;
   },
-  pageByDevice: (device: string) => q(db.from('kg_pages').select('slug,updated').eq('device_id', device).maybeSingle()),
+  pageByDevice: (gameDevice: string) => q(db.from('kg_pages').select('slug,updated').eq('device_id', gameDevice).maybeSingle()),
   nameOwner: (nameKey: string) => q(db.from('kg_pages').select('slug,device_id,updated,seen').eq('name_key', nameKey).maybeSingle()),
   // 캐릭터 이름 넘겨받기(2026-10-20): 이름 열쇠가 아직 그 이름이고 updated 가 본 그대로일 때만(그사이 다시 올렸으면 그대로 둔다) 내용·이름 열쇠를 비우고 하트 줄을 지운다
   releaseName: async (slug: string, nameKey: string, updated: number | null) => {
@@ -99,7 +107,7 @@ const store = {
   cleanNonces: (now: number) => q(db.from('junlive_access_nonces').delete().lt('expires', now)),
   // ---- 보스전 보기(kg_fights, 함수 v4 — handler.ts fightWrite·fights·fight) ----
   //  한 판 = (기기, 방송 열쇠, 칸) 한 줄. 바꾸기는 본 그대로(phase·updated)일 때만 — 같은 판 요청이 겹치면 handler 가 다시 읽어 정한다.
-  fight: (device: string, liveKey: string, k: number) => q(db.from('kg_fights').select(FIGHT_COLUMNS).eq('device_id', device).eq('live_key', liveKey).eq('k', k).maybeSingle()),
+  fight: (gameDevice: string, liveKey: string, k: number) => q(db.from('kg_fights').select(FIGHT_COLUMNS).eq('device_id', gameDevice).eq('live_key', liveKey).eq('k', k).maybeSingle()),
   fightById: (id: string) => q(db.from('kg_fights').select(FIGHT_COLUMNS).eq('id', id).maybeSingle()),
   insertFight: async (row: Record<string, unknown>) => {
     const { error } = await db.from('kg_fights').insert(row);
