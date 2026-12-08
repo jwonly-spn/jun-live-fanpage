@@ -75,6 +75,40 @@ test('묶음 없으면 지금과 똑같다: store.gameDevice 가 없으면 기�
   assert.deepEqual(s.order, ['nonce', 'nonce']);
 });
 
+// 고침 1회(검토 I1): RPC 가 실패한 동안 웹 기기에 따로 생긴 페이지·판은 다음 부름에 서버(jl_game_device → jl_alias_merge)가 대표로 합친다.
+//  아래 mergeLikeServer 는 봇 저장소 20261209_device_alias_up.sql 의 kg_pages·kg_fights 처리와 같은 일(대표 페이지가 있으면 판을 대표 페이지로 옮기고 웹 페이지·하트를 지움)
+//  — 그 SQL 은 봇 저장소 tests/split/game-alias.test.mjs(PGlite)가 시험한다. 여기서는 합친 뒤 kiugi 가 웹 기기로 와도 PC 페이지·판 하나로 이어 쓰는지 본다.
+function mergeLikeServer(st, from, main) {
+  const page = [...st.pages.values()].find((p) => p.device_id === from), mainPage = [...st.pages.values()].find((p) => p.device_id === main);
+  for (const f of st.fights.values()) if (f.device_id === from) { f.device_id = main; if (page && mainPage) f.slug = mainPage.slug; }
+  if (page && mainPage) { st.pages.delete(page.slug); for (const [k, h] of st.hearts) if (h.slug === page.slug) st.hearts.delete(k); }
+  else if (page) page.device_id = main;
+}
+test('고침 1회 I1: RPC 실패 때 웹 기기에 따로 생긴 페이지·보스전 판도 다음 부름에 PC 쪽으로 합쳐져 이어 쓴다(페이지 하나 · 판 하나)', async () => {
+  let broken = true, merged = 0, s = null;
+  s = setup((d, pc, web) => {
+    if (broken) throw new Error('rpc');
+    if (d === web.id && !merged++) mergeLikeServer(s.w.store, web.id, pc.id); // 서버: 따로 줄이 남아 있으면 다시 합치고 대표를 돌려준다
+    return d === web.id ? pc.id : d;
+  });
+  const { w, pc, web } = s;
+  let r = await w.upload(pc, V3()); assert.equal(r.status, 200); const slug = r.json.slug;
+  r = await w.upload(web, V3('달빛')); assert.equal(r.status, 200); const webSlug = r.json.slug;
+  assert.notEqual(webSlug, slug); assert.equal(w.store.pages.size, 2, 'RPC 실패 동안은 웹 기기에 따로 생긴다(지금과 같다)');
+  r = await s.send(web, 'fight-appear', { liveKey: LK, k: 3, boss: BOSS, joinUntil: w.clock.now + 65000 }); assert.equal(r.status, 200, JSON.stringify(r.json));
+  const id = r.json.id;
+  assert.deepEqual([...w.store.fights.values()].map((f) => [f.device_id, f.slug]), [[web.id, webSlug]]);
+  broken = false;
+  r = await s.send(web, 'fight-join', { liveKey: LK, k: 3, joined: 5 }); assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(merged, 1, '다음 부름에 서버가 합쳤다');
+  assert.equal(w.store.fights.size, 1, '판이 하나 더 생기지 않는다'); assert.equal(w.store.fights.get(id).joined, 5, '옮겨진 같은 판을 이어 쓴다');
+  assert.deepEqual([w.store.fights.get(id).device_id, w.store.fights.get(id).slug], [pc.id, slug]);
+  r = await w.upload(web, V3('달빛')); assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.slug, slug, '웹 기기로 올려도 PC 페이지'); assert.deepEqual([...w.store.pages.keys()], [slug], '페이지는 PC 것 하나');
+  const list = await body(await w.get('fights'));
+  assert.equal(list.status, 200); assert.deepEqual(list.json.fights.map((f) => f.dj.slug), [slug]);
+});
+
 test('게임 기기 기억(lib.ts gameDeviceCache) — 묶인 답은 5분 · 자기 자신 답은 기억 안 함 · 실패면 기기 그대로·기억 안 함 · 1000개까지', async () => {
   const A = 'a'.repeat(64), B = 'b'.repeat(64), C = 'c'.repeat(64), clock = { t: 1000 }, asked = [], logs = [];
   let answer = (d) => (d === A ? B : d), broken = false;
