@@ -36,7 +36,7 @@ const pick = (p, cols) => (p ? structuredClone(Object.fromEntries(cols.map((c) =
 const FIGHT_LIST_COLUMNS = ['id', 'device_id', 'slug', 'phase', 'joined', 'boss', 'appear_at', 'join_until', 'start_at', 'end_at', 'expires'];
 
 export function memoryStore(clock) {
-  const s = { pages: new Map(), devices: new Map(), nonces: new Set(), hits: new Map(), hearts: new Map(), votes: new Map(), calls: [], nextSave: null, nextRelease: null, snaps: new Map(), fights: new Map(), beforeFightUpdate: null };
+  const s = { pages: new Map(), devices: new Map(), members: new Map(), nonces: new Set(), hits: new Map(), hearts: new Map(), votes: new Map(), calls: [], nextSave: null, nextRelease: null, snaps: new Map(), fights: new Map(), beforeFightUpdate: null };
   const byNameKey = (key) => [...s.pages.values()].find((p) => p.name_key === key) || null;
   const fightOf = (device, liveKey, k) => [...s.fights.values()].find((f) => f.device_id === device && f.live_key === liveKey && f.k === k) || null;
   return Object.assign(s, {
@@ -68,6 +68,8 @@ export function memoryStore(clock) {
     device: async (id) => s.devices.get(id) || null,
     devicesOf: async (ids) => Object.fromEntries(ids.filter((id) => s.devices.has(id)).map((id) => [id, s.devices.get(id)])),
     pageByDevice: async (device) => { for (const p of s.pages.values()) if (p.device_id === device) return { slug: p.slug, updated: p.updated }; return null; },
+    memberDevices: async (ids) => ids.filter((id) => s.members.has(id)).map((id) => ({ device: id, ...s.members.get(id) })),
+    movePage: async (slug, { from, to }) => { const p = s.pages.get(slug); if (!p || p.device_id !== from) return false; p.device_id = to; s.calls.push('move'); return true; },
     nameOwner: async (key) => { const p = byNameKey(key); return p ? { slug: p.slug, device_id: p.device_id, updated: p.updated, seen: p.seen } : null; },
     // 캐릭터 이름 넘겨받기: 이름 열쇠·updated 가 본 그대로일 때만(index.ts 와 같은 약속). 시험에서 "그사이 다시 올림" 을 흉내 낼 때는 nextRelease 에 false 를 넣어 둔다
     releaseName: async (slug, key, updated) => {

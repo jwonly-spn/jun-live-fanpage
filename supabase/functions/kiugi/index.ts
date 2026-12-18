@@ -53,6 +53,9 @@ const store = {
     return out;
   },
   pageByDevice: (gameDevice: string) => q(db.from('kg_pages').select('slug,updated').eq('device_id', gameDevice).maybeSingle()),
+  // 봇 → 무무 옮김(2026-12-18): 로그인한 먼치킨 기기와 회원(박제관 munchkin_accounts 마이그레이션 — 같은 프로젝트)
+  memberDevices: (ids: string[]) => q(db.from('bj_member_devices').select('device,member,program').in('device', ids)),
+  movePage: async (slug: string, gameDevices: { from: string; to: string }) => ((await q(db.from('kg_pages').update({ device_id: gameDevices.to }).eq('slug', slug).eq('device_id', gameDevices.from).select('slug'))) || []).length === 1,
   nameOwner: (nameKey: string) => q(db.from('kg_pages').select('slug,device_id,updated,seen').eq('name_key', nameKey).maybeSingle()),
   // 캐릭터 이름 넘겨받기(2026-10-20): 이름 열쇠가 아직 그 이름이고 updated 가 본 그대로일 때만(그사이 다시 올렸으면 그대로 둔다) 내용·이름 열쇠를 비우고 하트 줄을 지운다
   releaseName: async (slug: string, nameKey: string, updated: number | null) => {

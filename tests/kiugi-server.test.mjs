@@ -293,3 +293,22 @@ test('60일 동안 올리지 않은 페이지는 가끔 한 번씩 내용을 지
   assert.equal(w.store.pages.get(slugA).updated, null);
   assert.equal((await w.get('page?slug=' + slugA)).status, 404);
 });
+
+test('봇 → 무무 옮김(12/18): 같은 먼치킨 회원의 무무 기기가 올리면 원래 주소·하트를 그대로 넘겨받고, 반대·다른 회원은 예전처럼 409', async () => {
+  const w = world(), bot = w.approve(), studio = w.approve(), other = w.approve();
+  w.store.members.set(bot.id, { member: 'm1', program: 'bot' });
+  w.store.members.set(studio.id, { member: 'm1', program: 'studio' });
+  w.store.members.set(other.id, { member: 'm2', program: 'studio' });
+  const first = await w.upload(bot, PAYLOAD());
+  assert.equal(first.status, 200);
+  const slug = first.json.slug;
+  assert.equal((await w.upload(other, PAYLOAD())).status, 409, '다른 회원의 무무는 이름을 가져가지 못한다');
+  const moved = await w.upload(studio, PAYLOAD());
+  assert.equal(moved.status, 200);
+  assert.equal(moved.json.slug, slug, '같은 주소로 이어서 올린다');
+  assert.equal(w.store.pages.get(slug).device_id, studio.id);
+  assert.equal(w.store.pages.size, 1, '새 주소를 만들지 않는다');
+  assert.ok(w.store.calls.includes('move'));
+  assert.equal((await w.upload(bot, PAYLOAD())).status, 409, '옛 봇을 다시 켜도 무무 페이지를 덮지 못한다');
+  assert.equal(w.store.pages.get(slug).device_id, studio.id);
+});
