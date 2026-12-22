@@ -66,12 +66,14 @@ export function nightTop(app) {
       h('div', { class: 'fp-top-in' },
         ilink(home, { class: 'fp-brand', 'aria-label': `${BRAND} 처음으로` },
           h('span', { class: 'fp-logo', 'aria-hidden': 'true' }, icon('flag', { size: 17 })),
-          h('span', { class: 'fp-brand-name' }, BRAND)),
+          h('span', { class: 'fp-brand-name' }, BRAND),
+          h('span', { class: 'fp-short-name', 'aria-hidden': 'true' }, '키우기')),
         h('nav', { class: 'fp-actions', 'aria-label': '바로 가기' },
           ilink(home + '#find', { class: 'fp-nav icon-only', 'aria-label': '아이디로 몬스터 찾기' }, icon('search', { size: 19 })),
-          ilink(home, { class: 'fp-nav', 'aria-current': route === 'home' ? 'page' : null }, icon('map', { size: 19 }), h('span', null, '지도')),
+          ilink(home, { class: 'fp-nav', 'aria-label': '지도', 'aria-current': route === 'home' ? 'page' : null }, icon('map', { size: 19 }), h('span', null, '지도')),
           ilink(app.link({ name: 'boss' }), { class: 'fp-nav', 'aria-label': '지금 보스전', 'aria-current': route === 'boss' ? 'page' : null }, icon('swords', { size: 19 }), h('span', null, '보스전')),
-          ilink(app.link({ name: 'dex' }), { class: 'fp-nav', 'aria-current': route === 'dex' ? 'page' : null }, icon('book', { size: 19 }), h('span', null, '몬스터 도감'))))),
+          ilink(app.link({ name: 'dex' }), { class: 'fp-nav', 'aria-label': '몬스터 도감', 'aria-current': route === 'dex' ? 'page' : null }, icon('book', { size: 19 }), h('span', null, '몬스터 도감')),
+          ilink(app.link({ name: 'season3' }), { class: 'fp-nav fp-season3', 'aria-current': route === 'season3' ? 'page' : null }, '시즌3 예고')))),
   ];
 }
 

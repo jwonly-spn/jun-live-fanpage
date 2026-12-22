@@ -40,6 +40,7 @@ export function parseRoute(pathname, base = '/', search = '') {
   if (rel === '' || rel === 'index.html' || rel === '404.html') return { name: 'home', id: idOf(search) };
   const parts = rel.split('/').map(decode);
   if (parts.some((x) => x === null)) return { name: 'notfound' };
+  if (parts[0] === 'season3' && parts.length === 1) return { name: 'season3' };
   if (parts[0] === 'dex' && parts.length === 1) return { name: 'dex', id: idOf(search) };
   if (parts[0] === 'boss' && parts.length === 1) return { name: 'boss' };
   if (parts[0] === 'boss' && parts.length === 2) { const id = parts[1].toLowerCase(); return { name: 'watch', fight: FIGHT_ID.test(id) ? id : '' }; } // 모양이 틀리면 "끝났거나 없는 보스전" 글
@@ -54,6 +55,7 @@ export function parseRoute(pathname, base = '/', search = '') {
 
 export function buildPath(base, route) {
   const b = base.endsWith('/') ? base : base + '/';
+  if (route.name === 'season3') return `${b}season3`;
   if (route.name === 'boss') return `${b}boss`;
   if (route.name === 'watch') return FIGHT_ID.test(String(route.fight || '')) ? `${b}boss/${route.fight}` : `${b}boss`;
   if (route.name === 'live') return DJ_SLUG.test(String(route.slug || '')) ? `${b}b/${route.slug}` : `${b}boss`;

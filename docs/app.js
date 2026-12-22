@@ -48,6 +48,9 @@ async function render({ scroll = false } = {}) {
     if (route.name === 'boss' || route.name === 'watch' || route.name === 'live') {
       const { renderBoss } = await import('./views/boss.js');
       if (my === token) await renderBoss(root, app, route);
+    } else if (route.name === 'season3') {
+      const { renderSeason3 } = await import('./views/season3.js');
+      if (my === token) renderSeason3(root, app);
     } else if (route.name === 'dex') {
       const { renderDex } = await import('./views/dex.js');
       if (my === token) await renderDex(root, app, route);
