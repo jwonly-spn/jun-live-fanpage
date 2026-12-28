@@ -113,6 +113,7 @@ export async function season3(
       const r = g.rooms[id], vote = current(g, id);
       const result = {
         joined: true,
+        name: r.name,
         answer,
         notices: r.notices.splice(0),
         vote,
