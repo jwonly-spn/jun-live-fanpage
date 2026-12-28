@@ -121,6 +121,7 @@ export async function season3(
         vote,
         results: r.results.splice(0),
         balls: r.balls,
+        ...place(read.rooms, id, r.balls),
         saved: r.savedBalls,
         bombs: r.bombDay === day(g.at) ? r.bombsToday : 0,
         left: r.bombLeft,
@@ -312,6 +313,24 @@ function close(
     seen: read.notices.map((n) => n.id),
     news,
     wishes: g.wishes ?? [],
+  };
+}
+
+// 앱 홈에 보일 우리 방 순위(키우기.com과 같이 구슬 수가 같으면 같은 순위)와 바로 위 순위까지 모자란 구슬
+export function place(
+  rooms: { id: string; balls: number }[],
+  id: string,
+  balls: number,
+) {
+  const above = rooms.filter((r) => r.id !== id && r.balls > balls);
+  if (!above.length) return { rank: 1, up: null };
+  const next = Math.min(...above.map((r) => r.balls));
+  return {
+    rank: above.length + 1,
+    up: {
+      rank: above.filter((r) => r.balls > next).length + 1,
+      balls: next - balls,
+    },
   };
 }
 

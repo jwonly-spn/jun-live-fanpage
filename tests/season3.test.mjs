@@ -409,3 +409,34 @@ test('방송이 모두 꺼져도 마감과 마지막 판정이 끝나고, 운영
     assert.equal((await w.store.s3Admin()).winner,won);
   }finally{await w.db.close()}
 });
+
+test('앱 홈 순위: 키우기.com과 같이 구슬 수가 같으면 같은 순위, 바로 위 순위까지 모자란 구슬',async()=>{
+  const {place}=await import('../supabase/functions/kiugi/season3-service.ts');
+  const rooms=[['a',17],['b',17],['c',15],['me',99],['d',12],['e',-3]].map(([id,balls])=>({id,balls}));
+  assert.deepEqual(place(rooms,'me',12),{rank:4,up:{rank:3,balls:3}});
+  assert.deepEqual(place(rooms,'me',15),{rank:3,up:{rank:1,balls:2}});
+  assert.deepEqual(place(rooms,'me',17),{rank:1,up:null});
+  assert.deepEqual(place(rooms,'me',-4),{rank:6,up:{rank:5,balls:1}});
+  assert.deepEqual(place([],'me',0),{rank:1,up:null});
+});
+
+test('소원 글과 닉네임은 2월 1일 0시에 지우고 다른 기록은 그대로',pg,async()=>{
+  const {realDb}=await import('./season3-db.mjs');
+  const {db,store,rows}=await realDb(),wipe=Date.parse('2027-02-01T00:00:00+09:00'),end=Date.parse('2027-01-31T00:00:00+09:00');
+  const id='a'.repeat(64);
+  await db.query("insert into public.kg_s3_room(id,name,balls,at,state) values($1,'먼치',7,0,'{}')",[id]);
+  await db.query("insert into public.kg_s3_wallet(room,user_id,day,bags,money) values($1,'u',1,5,300)",[id]);
+  await db.query("insert into public.kg_s3_user(user_id,wished) values('u',true)");
+  await db.query("insert into public.kg_s3_adjust(room,before,after,note,at) values($1,6,7,'시험',0)",[id]);
+  await db.query("insert into public.kg_s3_wish(text,nickname,room,at) values('부자되게 해주세요','눈꽃먼치','먼치',0)");
+  const others=async()=>JSON.stringify(await Promise.all(['room','wallet','user','adjust','bomb','notice','receipt'].map(t=>rows('select * from public.kg_s3_'+t))));
+  const before=await others(),wishes=async()=>(await rows('select * from public.kg_s3_wish')).length;
+  assert.equal(await store.s3Claim(wipe-20000),true);
+  assert.equal(await wishes(),1,'0시 전에는 남아 있어요');
+  assert.equal((await store.s3Board(wipe-1,end)).wishes.length,1);
+  assert.deepEqual((await store.s3Board(wipe,end)).wishes,[],'0시부터 화면에 없어요');
+  assert.equal(await store.s3Claim(wipe),true);
+  assert.equal(await wishes(),0);
+  assert.equal(await others(),before);
+  assert.equal((await store.s3Board(wipe,end)).rooms[0].balls,7);
+});

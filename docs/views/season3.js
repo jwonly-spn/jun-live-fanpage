@@ -148,7 +148,7 @@ function wishBook() {
   const invite = h('div', { class: 's3-wish-invite' },
     h('p', null, '방송 채팅에 ', h('b', null, '!소원 부자되게 해주세요')),
     h('p', null, '시즌에 한 번 · 소원을 남긴 방에서 일반 복주머니 5개'),
-    h('p', null, '소원과 닉네임, DJ 방 이름이 공개돼요.'));
+    h('p', null, '소원과 닉네임, DJ 방 이름이 공개돼요. 2월 1일 0시에 모두 지워요.'));
   const track = h('ul', { class: 's3-wish-track', 'aria-live': 'polite', 'aria-atomic': 'true' });
   const jump = h('button', { type: 'button', class: 's3-wish-jump', hidden: true,
     onclick: () => { current = wishes.length - 1; browsing = false; jump.hidden = true; paint(); right.focus(); } }, '새 소원 보기');
@@ -236,7 +236,7 @@ function wishBook() {
     total.textContent = amount(count) + '개';
     if (count) paint();
     else track.replaceChildren(h('li', { class: 's3-wish-note' },
-      !board ? '소원을 불러오고 있어요.' : ended ? '남겨진 소원이 없어요.' : '첫 소원을 기다리고 있어요.'));
+      !board ? '소원을 불러오고 있어요.' : siteNow() >= Date.parse('2027-02-01T00:00:00+09:00') ? '시즌이 끝나 소원을 모두 지웠어요.' : ended ? '남겨진 소원이 없어요.' : '첫 소원을 기다리고 있어요.'));
     if (book.open) {
       if (!count) book.close();
       else if (count > shown.length && shown.every(unchanged)) newer.hidden = false;

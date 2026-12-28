@@ -147,6 +147,9 @@ exception
     return case w when 'kg_s3_receipt_pkey' then 'duplicate' when 'kg_s3_room_name' then 'name' else 'retry' end;
 end $$;
 
+-- 소원 글과 닉네임을 지우는 때: 31일 저녁 발표가 끝난 2월 1일 0시(한국 시각). 12/28 지원 님 "지워"
+create function public.kg_s3_wipe_at() returns bigint language sql immutable security invoker set search_path = '' as $$ select 1801407600000::bigint $$;
+
 -- 홈페이지가 보는 것: 방 이름 · 구슬 수 · 소원만. 지갑과 식별자는 없다.
 -- 밀린 방(마감 전 방송 시간을 아직 계산하지 않은 방)이나 남은 폭탄이 있으면 최종이 아니다.
 create function public.kg_s3_board(p_now bigint, p_end bigint) returns jsonb
@@ -154,7 +157,7 @@ language sql stable security invoker set search_path = '' as $$
   select jsonb_build_object(
     'final', p_now >= p_end and not exists(select 1 from public.kg_s3_bomb)
       and not exists(select 1 from public.kg_s3_room where at < least(until, p_end)),
-    'wishes', coalesce((select jsonb_agg(jsonb_build_object('text',text,'nickname',nickname,'room',room) order by id) from public.kg_s3_wish), '[]'),
+    'wishes', coalesce((select jsonb_agg(jsonb_build_object('text',text,'nickname',nickname,'room',room) order by id) from public.kg_s3_wish where p_now < public.kg_s3_wipe_at()), '[]'),
     'rooms', coalesce((select jsonb_agg(jsonb_build_object('name',name,'balls',balls,'slots',greatest(0,balls)) order by balls desc, name) from public.kg_s3_room), '[]'))
 $$;
 
@@ -167,9 +170,13 @@ language sql stable security invoker set search_path = '' as $$
   union select id from public.kg_s3_room where at < until and until <= p_now
 $$;
 create function public.kg_s3_claim(p_now bigint) returns boolean
-language sql volatile security invoker set search_path = '' as $$
-  with c as (update public.kg_s3_meta set tick = p_now where singleton and tick <= p_now - 15000 returning 1) select exists(select 1 from c)
-$$;
+language plpgsql volatile security invoker set search_path = '' as $$
+begin
+  update public.kg_s3_meta set tick = p_now where singleton and tick <= p_now - 15000;
+  if not found then return false; end if;
+  if p_now >= public.kg_s3_wipe_at() then delete from public.kg_s3_wish; end if;
+  return true;
+end $$;
 
 -- 운영자 화면
 create function public.kg_s3_admin() returns jsonb
