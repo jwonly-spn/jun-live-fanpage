@@ -1,7 +1,7 @@
 // 예고 탭은 게임 자료와 분리해요. 단서는 원하는 사람만 한 장씩 읽어요.
 import { siteNow } from '../lib/clock.js';
 import { kiugiApi } from '../api.js';
-import { h } from '../lib/dom.js';
+import { h, icon } from '../lib/dom.js';
 import { BRAND, nightTop, siteFoot, ilink } from './common.js';
 
 const clues = [
@@ -79,47 +79,138 @@ export function renderSeason3(root, app) {
   root.replaceChildren(...nightTop(app), main, siteFoot(app));
 }
 
+const amount = n => n.toLocaleString('ko-KR');
+function chance(slots, total) {
+  if (!slots) return '0%';
+  if (slots === total) return '100%';
+  const pct = slots * 100 / total;
+  if (pct < 0.01) return '0.01% 미만';
+  if (pct >= 99.995) return '99.99% 초과';
+  return pct.toFixed(2) + '%';
+}
+
+function roomCard({ name, balls, slots, rank }, total) {
+  const tone = slots ? ['jade', 'blue', 'peach', 'violet', 'rose', 'amber'][(rank - 1) % 6] : 'ash';
+  return h('li', { class: 's3-card s3-' + tone },
+    h('div', { class: 's3-card-main' },
+      h('h3', null, h('span', { class: 's3-rank', 'data-rank': rank }, amount(rank) + '위'), name),
+      h('p', { class: 's3-count' }, '드래곤볼', h('strong', null, amount(balls)), '개')),
+    h('div', { class: 's3-odds' },
+      h('span', null, '룰렛 ', h('b', null, amount(slots) + '칸')),
+      h('span', null, '당첨 확률 ', h('b', null, chance(slots, total)))));
+}
+
+function howToPlay() {
+  const guide = h('dialog', { class: 's3-guide', 'aria-labelledby': 's3-guide-title' },
+    h('header', null, h('h2', { id: 's3-guide-title' }, '시즌 3 참여 방법'),
+      h('button', { type: 'button', 'aria-label': '닫기', onclick: () => guide.close() }, icon('close'))),
+    h('h3', null, '우리 방 참가하기'),
+    h('p', null, 'DJ가 채팅에 ', h('b', null, '!시즌3참가'), '를 한 번 입력해요.',
+      h('br'), '참가하면 키우기 이름이 순위에 공개돼요.'),
+    h('h3', null, '세배하고 복주머니 열기'),
+    h('p', null, '채팅에 ', h('b', null, '!세배'), '를 입력하고 ', h('b', null, '!복주머니'), '로 세뱃돈을 받아요.',
+      h('br'), '5분에 한 번, 하루 50번까지 세배할 수 있어요.'),
+    h('h3', null, '드래곤볼 모으기'),
+    h('p', null, '세뱃돈 100만 원으로 ', h('b', null, '!황금구매'), '를 해요.',
+      h('br'), h('b', null, '!황금복주머니'), '를 열면 우리 방에 드래곤볼이 나올 수 있어요.'),
+    h('h3', null, '방송 30분마다 폭탄 돌리기'),
+    h('p', null, h('b', null, '!고'), '로 폭탄을 넘기거나 ', h('b', null, '!스톱'), '으로 멈춰요.',
+      h('br'), '멈추면 각자 기준액의 10%를 잃어요.',
+      h('br'), '터지면 각자 기준액의 20%를 잃고 방의 드래곤볼도 1개 줄어요.'),
+    h('p', null, '기준액은 투표 시작 때 가진 세뱃돈에 황금 복주머니 한 개당 100만 원을 더한 금액이에요.',
+      h('br'), '기준액이 0원 이하면 차감하지 않아요.',
+      h('br'), '차감 후 세뱃돈은 마이너스가 될 수 있어요.'),
+    h('p', null, '매일 다섯 번째 폭탄부터는 ', h('b', null, '!고'), ' 성공 확률이 50%예요.',
+      h('br'), '성공할 때마다 1개씩 쌓이고 ', h('b', null, '!스톱'), '하면 쌓인 드래곤볼을 모두 받아요.',
+      h('br'), '터지면 쌓아 둔 드래곤볼도 전부 사라져요.'),
+    h('h3', null, '1월 31일 저녁 룰렛 추첨'),
+    h('p', null, '드래곤볼 1개가 룰렛 1칸이에요.',
+      h('br'), '아직 받지 않은 드래곤볼은 순위에 포함되지 않아요.',
+      h('br'), '마감 후 최종 수량이 0개 이하인 방은 추첨에서 빠져요.'));
+  return guide;
+}
+
 function renderBoard(root, app) {
-  document.title = '시즌3 현황 · ' + BRAND;
-  const info = h('p', { class:'s3-report', role:'status' }, '참가한 방을 확인하고 있어요.');
-  const rows = h('tbody');
-  const table = h('table', {hidden:true, 'aria-label':'DJ별 드래곤볼과 추첨 칸'},
-    h('thead',null,h('tr',null,...['DJ 방','드래곤볼','룰렛'].map(x=>h('th',{scope:'col'},x)))), rows);
-  const input = h('input', {type:'search',placeholder:'DJ 이름으로 찾기','aria-label':'DJ 이름으로 찾기'});
-  const panel = h('main',{id:'main',class:'s3-invite',tabindex:'-1'},
-    h('section',{class:'s3-print s3-board'},
-      h('p',{class:'s3-edition'},'키우기 시즌 3'),
-      h('h1',null,'새해와 세뱃돈'),
-      h('img',{src:app.base+'s3/najeon.webp',width:'300',height:'179',alt:'학 한 쌍이 새겨진 나전함'}),
-      h('p',{class:'s3-rules'},'1월 31일 0시 마감 · 당일 저녁 발표'),
-      h('p',{class:'s3-how'},'드래곤볼 한 개가 룰렛 한 칸이에요. 0개 이하인 방은 추첨에서 빠져요.'),
-      input,info,table,ilink(app.link({name:'home'}),{class:'s3-return'},'시즌2 지도 보기')));
+  document.title = '새해와 세뱃돈 · 시즌3 · ' + BRAND;
+  const info = h('p', { class: 's3-report', role: 'status' }, '참가한 방을 확인하고 있어요.');
+  const cards = h('ul', { class: 's3-cards', 'aria-label': 'DJ별 드래곤볼과 룰렛 당첨 확률' });
+  const count = h('span', { class: 's3-total' });
+  const state = h('span', { class: 's3-state' });
+  const input = h('input', { type: 'search', placeholder: 'DJ 이름 검색', 'aria-label': 'DJ 이름으로 찾기' });
+  const order = h('select', { 'aria-label': 'DJ 방 정렬' },
+    h('option', { value: 'rank' }, '순위순'), h('option', { value: 'name' }, '이름순'));
+  const guide = howToPlay();
+  const panel = h('main', { id: 'main', class: 's3-season', tabindex: '-1' },
+    h('div', { class: 's3-banner' },
+      h('div', { class: 's3-wrap' },
+        h('div', { class: 's3-heading' },
+          h('p', { class: 's3-kicker' }, '키우기 시즌 3'),
+          h('h1', null, '새해와 세뱃돈'),
+          h('p', { class: 's3-date' }, '2027년 1월 1일 시작', h('i'), '1월 31일 0시 마감'),
+          h('button', { class: 's3-help', type: 'button', onclick: () => guide.showModal(), 'aria-haspopup': 'dialog' },
+            icon('book', { size: 18 }), '참여 방법', icon('chevron-right', { size: 16 }))),
+        h('img', { class: 's3-chest', src: app.base + 's3/najeon.webp', width: '1260', height: '750',
+          alt: '달빛 아래 자개 학 한 쌍이 새겨진 나전함' }))),
+    h('section', { class: 's3-wrap s3-lobby', 'aria-labelledby': 's3-title' },
+      h('div', { class: 's3-tools' },
+        h('div', { class: 's3-summary' },
+          h('h2', { id: 's3-title' }, 'DJ 방 순위', count), state),
+        h('div', { class: 's3-find' }, h('label', null, icon('search'), input), order)),
+      info, cards,
+      ilink(app.link({ name: 'home' }), { class: 's3-map' }, icon('chevron-left', { size: 16 }), '시즌2 지도 보기')),
+    guide);
   root.replaceChildren(...nightTop(app), panel, siteFoot(app));
-  let board=null,failed=false,left=false,timer,busy=false;
-  function render(){
-    const query=input.value.trim().toLowerCase();
-    const rooms=(board?.rooms||[]).filter(r=>r.name.toLowerCase().includes(query));
-    const span=board?.final?'최종 수량':siteNow()>=Date.parse('2027-01-31T00:00:00+09:00')?'마지막 판정 중':'현재 수량';
-    info.textContent=failed ? (board?'새로 불러오지 못해 직전 수량을 보여 드려요.':'현황을 불러오지 못했어요. 잠시 뒤에 다시 확인해요.')
-      : !board?'참가한 방을 확인하고 있어요.':rooms.length?span+' · '+rooms.length+'개 방':query?'일치하는 방이 없어요.':'아직 참가한 방이 없어요.';
-    rows.replaceChildren(...rooms.map(r=>h('tr',null,h('th',{scope:'row'},r.name),
-      h('td',null,r.balls.toLocaleString('ko-KR')+'개'),h('td',null,r.slots.toLocaleString('ko-KR')+'칸'))));
-    table.hidden=!rooms.length;
+
+  let board = null, failed = false, left = false, timer, busy = false;
+  function render() {
+    const query = input.value.trim().toLowerCase();
+    const all = board?.rooms || [];
+    const total = all.reduce((sum, r) => sum + r.slots, 0);
+    let rank = 0;
+    // 공동 순위와 룰렛 전체 칸 수는 검색·정렬하기 전에 정해요.
+    const rooms = all.map((r, i) => {
+      if (!i || all[i - 1].balls !== r.balls) rank = i + 1;
+      return { ...r, rank };
+    }).filter(r => r.name.toLowerCase().includes(query));
+    if (order.value === 'name') rooms.sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+    const ended = siteNow() >= Date.parse('2027-01-31T00:00:00+09:00');
+    count.textContent = board ? amount(rooms.length) + '개 방' : '';
+    state.textContent = failed ? '갱신 지연' : !board ? '' : board.final ? '최종 순위' : ended ? '마지막 판정 중' : '실시간';
+    state.classList.toggle('active', !!board && !failed && !ended && !board.final);
+    info.textContent = !board ? (failed ? '현황을 불러오지 못해 다시 시도하고 있어요.' : '참가한 방을 확인하고 있어요.')
+      : !rooms.length ? (query ? '일치하는 방이 없어요.' : '아직 참가한 방이 없어요.')
+      : failed ? '마지막으로 확인한 수량을 보여 드려요.' : '';
+    cards.replaceChildren(...rooms.map(r => roomCard(r, total)));
   }
-  async function refresh(){
-    if(left||busy||document.hidden||board?.final)return;
-    if(siteNow()<Date.parse('2027-01-01T00:00:00+09:00')){app.onLeave();renderSeason3(root,app);return;}
-    clearTimeout(timer);busy=true;
-    try{
-      const next=await kiugiApi.season3();
-      if(!Array.isArray(next.rooms)||!next.rooms.every(r=>typeof r?.name==='string'&&Number.isSafeInteger(r.balls)&&r.slots===Math.max(0,r.balls)))throw Error();
-      board=next;failed=false;
-    }catch{failed=true;}
-    busy=false;
-    if(!left){render();if(!board?.final)timer=setTimeout(refresh,10000);}
+  async function refresh() {
+    if (left || busy || document.hidden || board?.final) return;
+    if (siteNow() < Date.parse('2027-01-01T00:00:00+09:00')) {
+      app.onLeave();
+      renderSeason3(root, app);
+      return;
+    }
+    clearTimeout(timer);
+    busy = true;
+    try {
+      const next = await kiugiApi.season3();
+      if (!Array.isArray(next.rooms) || !next.rooms.every(r => typeof r?.name === 'string' &&
+          Number.isSafeInteger(r.balls) && r.slots === Math.max(0, r.balls))) throw Error();
+      board = next;
+      failed = false;
+    } catch { failed = true; }
+    busy = false;
+    if (!left) {
+      render();
+      if (!board?.final) timer = setTimeout(refresh, 10000);
+    }
   }
-  input.addEventListener('input',render);
-  document.addEventListener('visibilitychange',refresh);
-  app.onLeave=()=>{left=true;clearTimeout(timer);document.removeEventListener('visibilitychange',refresh);};
+  input.addEventListener('input', render);
+  order.addEventListener('change', render);
+  document.addEventListener('visibilitychange', refresh);
+  app.onLeave = () => {
+    left = true;
+    clearTimeout(timer);
+    document.removeEventListener('visibilitychange', refresh);
+  };
   void refresh();
 }
