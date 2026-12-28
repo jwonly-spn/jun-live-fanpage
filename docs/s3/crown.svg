@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 76">
+<defs>
+ <linearGradient id="metal" x2=".9" y2=".3">
+  <stop stop-color="#fff3b5"/><stop offset=".21" stop-color="#e49723"/><stop offset=".45" stop-color="#ffffbd"/><stop offset=".67" stop-color="#ffc945"/><stop offset=".86" stop-color="#e69213"/><stop offset="1" stop-color="#fff4ab"/>
+ </linearGradient>
+ <linearGradient id="fold" x2="0" y2="1"><stop stop-color="#ffdc57"/><stop offset="1" stop-color="#a9520a"/></linearGradient>
+ <radialGradient id="gem" cx=".32" cy=".24" r=".76"><stop stop-color="#ebffff"/><stop offset=".42" stop-color="#52e8c6"/><stop offset="1" stop-color="#005750"/></radialGradient>
+</defs>
+<path fill="url(#fold)" stroke="#ffe593" stroke-width="2" d="M19 49L29 15L55 39L83 15L93 49Z"/>
+<path fill="url(#metal)" stroke="#ffed99" stroke-width="2" d="M8 22L34 40L56 8L78 40L104 22L92 58Q56 51 20 58Z"/>
+<path fill="#fdf5b0" d="M56 9V53L35 41Z" opacity=".65"/>
+<path fill="#d4780b" opacity=".52" d="M9 24L34 40L21 57ZM103 24L77 40L91 57Z"/>
+<path fill="url(#metal)" stroke="#ffed99" stroke-width="2" d="M20 62Q56 55 92 62L90 70Q56 64 22 70Z"/>
+<path fill="url(#gem)" stroke="#ad6619" stroke-width="2" d="M56 25L66 39L56 52L46 39Z"/>
+<g stroke="#ffe994" stroke-width="2" fill="url(#metal)">
+ <circle cx="8" cy="22" r="5"/><circle cx="104" cy="22" r="5"/><circle cx="56" cy="8" r="6"/><circle cx="29" cy="15" r="3"/><circle cx="83" cy="15" r="3"/>
+</g></svg>

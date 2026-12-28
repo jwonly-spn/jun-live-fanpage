@@ -1,4 +1,5 @@
 // 예고 탭은 게임 자료와 분리해요. 단서는 원하는 사람만 한 장씩 읽어요.
+import { pinball } from './season3-pinball.js';
 import { siteNow } from '../lib/clock.js';
 import { kiugiApi } from '../api.js';
 import { h, icon } from '../lib/dom.js';
@@ -80,24 +81,27 @@ export function renderSeason3(root, app) {
 }
 
 const amount = n => n.toLocaleString('ko-KR');
-function chance(slots, total) {
-  if (!slots) return '0%';
-  if (slots === total) return '100%';
-  const pct = slots * 100 / total;
-  if (pct < 0.01) return '0.01% 미만';
-  if (pct >= 99.995) return '99.99% 초과';
-  return pct.toFixed(2) + '%';
+
+// 같은 순위에 여러 방이 있으면 한 단을 함께 써요.
+function podiumStep(group) {
+  const { rank, balls } = group[0];
+  return h('li', { class: 's3-prize', 'data-place': rank },
+    h('div', { class: 's3-podium-top' },
+      rank === 1 && h('div', { class: 's3-crown', 'aria-hidden': 'true' }),
+      h('h3', null, h('span', { class: 's3-sr' }, (group.length > 1 ? '공동 ' : '') + rank + '위 '),
+        group.map(r => h('span', { class: 's3-winner' }, r.name))),
+      h('p', { class: 's3-won' }, h('span', { class: 's3-sr' }, '드래곤볼 '),
+        h('strong', null, amount(balls)), '개')),
+    h('div', { class: 's3-step', 'aria-hidden': 'true' },
+      h('span', null, rank), group.length > 1 && h('small', null, '공동 ' + rank + '위')));
 }
 
-function roomCard({ name, balls, slots, rank }, total) {
-  const tone = slots ? ['jade', 'blue', 'peach', 'violet', 'rose', 'amber'][(rank - 1) % 6] : 'ash';
+function roomCard({ name, balls, rank }) {
+  const tone = balls > 0 ? ['jade', 'blue', 'peach', 'violet', 'rose', 'amber'][(rank - 1) % 6] : 'ash';
   return h('li', { class: 's3-card s3-' + tone },
     h('div', { class: 's3-card-main' },
       h('h3', null, h('span', { class: 's3-rank', 'data-rank': rank }, amount(rank) + '위'), name),
-      h('p', { class: 's3-count' }, '드래곤볼', h('strong', null, amount(balls)), '개')),
-    h('div', { class: 's3-odds' },
-      h('span', null, '룰렛 ', h('b', null, amount(slots) + '칸')),
-      h('span', null, '당첨 확률 ', h('b', null, chance(slots, total)))));
+      h('p', { class: 's3-count' }, '드래곤볼', h('strong', null, amount(balls)), '개')));
 }
 
 function howToPlay() {
@@ -123,51 +127,60 @@ function howToPlay() {
     h('p', null, '매일 다섯 번째 폭탄부터는 ', h('b', null, '!고'), ' 성공 확률이 50%예요.',
       h('br'), '성공할 때마다 1개씩 쌓이고 ', h('b', null, '!스톱'), '하면 쌓인 드래곤볼을 모두 받아요.',
       h('br'), '터지면 쌓아 둔 드래곤볼도 전부 사라져요.'),
-    h('h3', null, '1월 31일 저녁 룰렛 추첨'),
-    h('p', null, '드래곤볼 1개가 룰렛 1칸이에요.',
-      h('br'), '아직 받지 않은 드래곤볼은 순위에 포함되지 않아요.',
+    h('h3', null, '1월 31일 저녁 추첨'),
+    h('p', null, '아직 받지 않은 드래곤볼은 순위에 포함되지 않아요.',
       h('br'), '마감 후 최종 수량이 0개 이하인 방은 추첨에서 빠져요.'));
   return guide;
 }
 
 function renderBoard(root, app) {
-  document.title = '새해와 세뱃돈 · 시즌3 · ' + BRAND;
+  document.title = '드래곤볼 모으기 · 시즌3 · ' + BRAND;
   const info = h('p', { class: 's3-report', role: 'status' }, '참가한 방을 확인하고 있어요.');
-  const cards = h('ul', { class: 's3-cards', 'aria-label': 'DJ별 드래곤볼과 룰렛 당첨 확률' });
+  const result = h('p', { class: 's3-report', role: 'status' });
+  const stage = h('ol', { class: 's3-podium', hidden: true, 'aria-label': '드래곤볼 시상대' });
+  const cards = h('ul', { class: 's3-cards', 'aria-label': 'DJ별 드래곤볼 보유 수량' });
   const count = h('span', { class: 's3-total' });
   const state = h('span', { class: 's3-state' });
   const input = h('input', { type: 'search', placeholder: 'DJ 이름 검색', 'aria-label': 'DJ 이름으로 찾기' });
   const order = h('select', { 'aria-label': 'DJ 방 정렬' },
     h('option', { value: 'rank' }, '순위순'), h('option', { value: 'name' }, '이름순'));
   const guide = howToPlay();
+  const machine = pinball();
+  const collected = h('span', { class: 's3-total' });
   const panel = h('main', { id: 'main', class: 's3-season', tabindex: '-1' },
     h('div', { class: 's3-banner' },
       h('div', { class: 's3-wrap' },
         h('div', { class: 's3-heading' },
           h('p', { class: 's3-kicker' }, '키우기 시즌 3'),
-          h('h1', null, '새해와 세뱃돈'),
+          h('h1', null, '드래곤볼 모으기'),
           h('p', { class: 's3-date' }, '2027년 1월 1일 시작', h('i'), '1월 31일 0시 마감'),
           h('button', { class: 's3-help', type: 'button', onclick: () => guide.showModal(), 'aria-haspopup': 'dialog' },
             icon('book', { size: 18 }), '참여 방법', icon('chevron-right', { size: 16 }))),
         h('img', { class: 's3-chest', src: app.base + 's3/najeon.webp', width: '1260', height: '750',
           alt: '달빛 아래 자개 학 한 쌍이 새겨진 나전함' }))),
+    h('section', { class: 's3-wrap s3-arcade', 'aria-labelledby': 's3-game-title' },
+      h('div', { class: 's3-tools' },
+        h('div', { class: 's3-summary' }, h('h2', { id: 's3-game-title' }, '핀볼 룰렛', collected), state),
+        machine.control),
+      info, machine.cabinet),
     h('section', { class: 's3-wrap s3-lobby', 'aria-labelledby': 's3-title' },
       h('div', { class: 's3-tools' },
         h('div', { class: 's3-summary' },
-          h('h2', { id: 's3-title' }, 'DJ 방 순위', count), state),
+          h('h2', { id: 's3-title' }, 'DJ 방 순위', count)),
         h('div', { class: 's3-find' }, h('label', null, icon('search'), input), order)),
-      info, cards,
+      result, stage, cards,
       ilink(app.link({ name: 'home' }), { class: 's3-map' }, icon('chevron-left', { size: 16 }), '시즌2 지도 보기')),
     guide);
   root.replaceChildren(...nightTop(app), panel, siteFoot(app));
 
+  let lastStage;
   let board = null, failed = false, left = false, timer, busy = false;
   function render() {
     const query = input.value.trim().toLowerCase();
     const all = board?.rooms || [];
-    const total = all.reduce((sum, r) => sum + r.slots, 0);
+    collected.textContent = board ? '총 ' + amount(all.reduce((sum, r) => sum + Math.max(0, r.balls), 0)) + '개' : '';
     let rank = 0;
-    // 공동 순위와 룰렛 전체 칸 수는 검색·정렬하기 전에 정해요.
+    // 공동 순위는 검색·정렬하기 전에 정해요.
     const rooms = all.map((r, i) => {
       if (!i || all[i - 1].balls !== r.balls) rank = i + 1;
       return { ...r, rank };
@@ -178,9 +191,26 @@ function renderBoard(root, app) {
     state.textContent = failed ? '갱신 지연' : !board ? '' : board.final ? '최종 순위' : ended ? '마지막 판정 중' : '실시간';
     state.classList.toggle('active', !!board && !failed && !ended && !board.final);
     info.textContent = !board ? (failed ? '현황을 불러오지 못해 다시 시도하고 있어요.' : '참가한 방을 확인하고 있어요.')
-      : !rooms.length ? (query ? '일치하는 방이 없어요.' : '아직 참가한 방이 없어요.')
+      : !all.length ? '아직 참가한 방이 없어요.'
       : failed ? '마지막으로 확인한 수량을 보여 드려요.' : '';
-    cards.replaceChildren(...rooms.map(r => roomCard(r, total)));
+    result.textContent = all.length && !rooms.length ? '일치하는 방이 없어요.' : '';
+    // 검색 결과와 이름순은 같은 크기의 카드로 읽어요.
+    const showStage = !query && order.value === 'rank' && rooms.some(r => r.balls > 0);
+    stage.hidden = !showStage;
+    const onStage = r => showStage && r.balls > 0 && r.rank <= 3;
+    const leaders = showStage ? [1, 2, 3].map(rank => rooms.filter(r => onStage(r) && r.rank === rank)).filter(g => g.length) : [];
+    // 수량만 바뀌면 왕관이나 단상의 등장 효과를 다시 시작하지 않아요.
+    const key = JSON.stringify(leaders.map(group => group.map(r => [r.rank, r.name])));
+    if (lastStage !== key) {
+      stage.replaceChildren(...leaders.map(podiumStep));
+      lastStage = key;
+    } else {
+      leaders.forEach(([r], i) => {
+        const step = stage.children[i];
+        step.querySelector('.s3-won strong').textContent = amount(r.balls);
+      });
+    }
+    cards.replaceChildren(...rooms.filter(r => !onStage(r)).map(roomCard));
   }
   async function refresh() {
     if (left || busy || document.hidden || board?.final) return;
@@ -201,6 +231,7 @@ function renderBoard(root, app) {
     busy = false;
     if (!left) {
       render();
+      if (board && !failed) machine.update(board.rooms);
       if (!board?.final) timer = setTimeout(refresh, 10000);
     }
   }
@@ -210,6 +241,7 @@ function renderBoard(root, app) {
   app.onLeave = () => {
     left = true;
     clearTimeout(timer);
+    machine.destroy();
     document.removeEventListener('visibilitychange', refresh);
   };
   void refresh();
