@@ -9,6 +9,8 @@ export const SKEW_KEY = 'kg_s2_skew';
 export const CLOCK_FILE = 'notice.json', CLOCK_TIMEOUT_MS = 2500;
 export function setSkew(ms) { const n = Number(ms); skew = Number.isFinite(n) ? n : 0; return skew; }
 export const siteNow = () => Date.now() + skew;
+// 시즌 3 시작(앱 · 게임 서버와 같은 때). 키우기.com 첫 화면도 이때 저절로 시즌 3 현황으로 바뀐다.
+export const S3_START = Date.parse('2027-01-01T00:00:00+09:00');
 
 const get = (storage, key) => { try { return storage?.getItem?.(key) ?? null; } catch { return null; } };
 const set = (storage, key, value) => { try { storage?.setItem?.(key, value); } catch { /* 막힌 저장소: 이번에만 */ } };

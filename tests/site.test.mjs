@@ -6,9 +6,17 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { computeBase, stripBase, parseRoute, buildPath } from '../docs/lib/route.js';
+import { computeBase, stripBase, parseRoute, buildPath, frontName } from '../docs/lib/route.js';
 
 const B = '/jun-live-fanpage/';
+test('첫 화면은 1월 1일 0시에 저절로 시즌 3이 된다 · 시즌 2 지도는 /map 에 남는다', async () => {
+  const { S3_START } = await import('../docs/lib/clock.js');
+  assert.equal(new Date(S3_START).toISOString(), '2026-12-31T15:00:00.000Z');
+  assert.equal(frontName(S3_START - 1, S3_START), 'home');
+  assert.equal(frontName(S3_START, S3_START), 'season3');
+  assert.equal(frontName(S3_START, S3_START, '#find'), 'home', '아이디 찾기 옛 링크는 지도로');
+  assert.match(await readFile(new URL('../supabase/functions/kiugi/season3.ts', import.meta.url), 'utf8'), /START = Date\.parse\("2027-01-01T00:00:00\+09:00"\)/, '서버와 같은 때');
+});
 test('시즌3 예고는 독립 주소로 열고 기본 화면과 아이디는 바꾸지 않는다', () => {
   for (const base of ['/', B]) {
     const path = buildPath(base, { name: 'season3' });
@@ -37,8 +45,8 @@ test('BASE 와 BASE 떼기', () => {
 });
 
 test('주소: 첫 화면·도감(?id= 아이디) · 시즌 1·예전 팬페이지 주소는 old(첫 화면으로 — 캐릭터 주소면 그 아이디) · 없는 주소', () => {
-  for (const p of ['/jun-live-fanpage/', '/jun-live-fanpage', '/jun-live-fanpage/index.html', '/jun-live-fanpage/404.html']) assert.deepEqual(parseRoute(p, B), { name: 'home', id: '' }, p);
-  assert.deepEqual(parseRoute('/', '/'), { name: 'home', id: '' });
+  for (const p of ['/jun-live-fanpage/', '/jun-live-fanpage', '/jun-live-fanpage/index.html', '/jun-live-fanpage/404.html']) assert.deepEqual(parseRoute(p, B), { name: 'front', id: '' }, p);
+  assert.deepEqual(parseRoute('/', '/'), { name: 'front', id: '' });
   assert.deepEqual(parseRoute('/', '/', '?id=' + encodeURIComponent('밤톨')), { name: 'home', id: '밤톨' });
   assert.deepEqual(parseRoute('/dex', '/', '?id=' + encodeURIComponent('밤톨#먼치')), { name: 'dex', id: '밤톨#먼치' });
   assert.deepEqual(parseRoute('/dex/', '/', '?id=abc'), { name: 'dex', id: '' }, '아이디 모양이 아니면 빈칸');
@@ -46,8 +54,10 @@ test('주소: 첫 화면·도감(?id= 아이디) · 시즌 1·예전 팬페이�
   for (const p of ['/items', '/k/nyangdj7', '/k/nyangdj7/x', '/p/haru', '/p/haru/story', '/studio', '/app']) assert.deepEqual(parseRoute(p, '/'), { name: 'old', id: '' }, p);
   assert.deepEqual(parseRoute('/k/nyangdj7/' + encodeURIComponent('밤톨'), '/'), { name: 'old', id: '밤톨' }, '시즌 1 캐릭터 주소 → 그 아이디로 찾기');
   for (const p of ['/xyz', '/dex/x', '/%E0%A4%A', '/kiugi/x']) assert.equal(parseRoute(p, '/').name, 'notfound', p);
-  assert.equal(buildPath(B, { name: 'home' }), B);
-  assert.equal(buildPath('/', { name: 'home', id: '밤톨' }), '/?id=' + encodeURIComponent('밤톨'));
+  assert.equal(buildPath(B, { name: 'front' }), B);
+  assert.equal(buildPath(B, { name: 'home' }), B + 'map');
+  assert.deepEqual(parseRoute('/map/', '/'), { name: 'home', id: '' });
+  assert.equal(buildPath('/', { name: 'home', id: '밤톨' }), '/map?id=' + encodeURIComponent('밤톨'));
   assert.equal(buildPath('/', { name: 'dex', id: '밤톨#먼치' }), '/dex?id=' + encodeURIComponent('밤톨#먼치'));
   assert.equal(buildPath('/', { name: 'dex', id: '<b>' }), '/dex', '이상한 아이디는 주소에 넣지 않는다');
 });

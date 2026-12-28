@@ -35,11 +35,15 @@ function idOf(search) {
   try { const v = cleanId(new URLSearchParams(search || '').get('id')); return ID_QUERY.test(v) ? v : ''; } catch { return ''; }
 }
 
+// 첫 화면(front): 시즌 3이 시작하기 전에는 시즌 2 지도, 시작하면 시즌 3 현황. 찾기 자리(#find)로 온 옛 링크는 계속 지도.
+export const frontName = (now, start, hash = '') => (now >= start && hash !== '#find' ? 'season3' : 'home');
+
 export function parseRoute(pathname, base = '/', search = '') {
   const rel = stripBase(pathname, base);
-  if (rel === '' || rel === 'index.html' || rel === '404.html') return { name: 'home', id: idOf(search) };
+  if (rel === '' || rel === 'index.html' || rel === '404.html') { const id = idOf(search); return id ? { name: 'home', id } : { name: 'front', id }; }
   const parts = rel.split('/').map(decode);
   if (parts.some((x) => x === null)) return { name: 'notfound' };
+  if (parts[0] === 'map' && parts.length === 1) return { name: 'home', id: idOf(search) };
   if (parts[0] === 'season3' && parts.length === 1) return { name: 'season3' };
   if (parts[0] === 'dex' && parts.length === 1) return { name: 'dex', id: idOf(search) };
   if (parts[0] === 'boss' && parts.length === 1) return { name: 'boss' };
@@ -55,11 +59,12 @@ export function parseRoute(pathname, base = '/', search = '') {
 
 export function buildPath(base, route) {
   const b = base.endsWith('/') ? base : base + '/';
+  if (route.name === 'front') return b;
   if (route.name === 'season3') return `${b}season3`;
   if (route.name === 'boss') return `${b}boss`;
   if (route.name === 'watch') return FIGHT_ID.test(String(route.fight || '')) ? `${b}boss/${route.fight}` : `${b}boss`;
   if (route.name === 'live') return DJ_SLUG.test(String(route.slug || '')) ? `${b}b/${route.slug}` : `${b}boss`;
   const q = route.id && ID_QUERY.test(cleanId(route.id)) ? `?id=${encodeURIComponent(cleanId(route.id))}` : '';
   if (route.name === 'dex') return `${b}dex${q}`;
-  return `${b}${q}`;
+  return `${b}map${q}`; // 시즌 2 지도: 첫 화면은 1월 1일부터 시즌 3이라 지도는 늘 /map
 }

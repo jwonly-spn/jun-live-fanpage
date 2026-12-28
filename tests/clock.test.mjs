@@ -95,8 +95,8 @@ test('맞춘 시계로 "남은 날": 기기 시계가 틀려도 서버 시각대
 
 test('시작점(app.js)이 시계를 맞춘다: 화면 그리기와 따로(기다리지 않음) · 이 창 저장소 · 첫 화면이 맞춘 시계를 쓴다', async () => {
   const app = await text('app.js');
-  assert.match(app, /^import \{ syncClock \} from '\.\/lib\/clock\.js';$/m);
-  assert.match(app, /syncClock\(\{ url: new URL\('\.\/notice\.json', import\.meta\.url\)\.href, session \}\)\.catch\(\(\) => \{\}\);/);
+  assert.match(app, /^import \{ syncClock, siteNow, S3_START \} from '\.\/lib\/clock\.js';$/m);
+  assert.match(app, /syncClock\(\{ url: new URL\('\.\/notice\.json', import\.meta\.url\)\.href, session \}\)\.catch\(\(\) => \{\}\)\.then\(\(\) => checkFront\(\)\);/);
   assert.doesNotMatch(app, /await syncClock/, '시계를 기다리지 않고 바로 그린다');
   assert.match(app, /try \{ return window\.sessionStorage; \} catch \{ return null; \}/, '막힌 저장소에서도 멈추지 않는다');
   assert.match(await text('views/home.js'), /map\.updatedAt : siteNow\(\), c = seasonClock\(map, now\)/);

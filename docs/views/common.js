@@ -59,13 +59,13 @@ function noticeBar(app) {
 // 맨 위: 공지(있을 때만) + 비공식 한 줄 + 머리줄(로고 · 찾기 · 지도 · 몬스터 도감). 머리줄(header)은 늘 마지막 — 다시 그릴 때는 nightTop(…).at(-1)
 export function nightTop(app) {
   const route = typeof document !== 'undefined' ? document.body?.dataset?.route : '';
-  const home = app.link({ name: 'home' });
+  const home = app.link({ name: 'home' }), front = app.link({ name: 'front' });
   return [
     noticeBar(app),
     h('p', { class: 'kg-unofficial' }, UNOFFICIAL),
     h('header', { class: 'fp-top' },
       h('div', { class: 'fp-top-in' },
-        ilink(home, { class: 'fp-brand', 'aria-label': `${BRAND} 처음으로` },
+        ilink(front, { class: 'fp-brand', 'aria-label': `${BRAND} 처음으로` },
           h('span', { class: 'fp-logo', 'aria-hidden': 'true' }, icon('flag', { size: 17 })),
           h('span', { class: 'fp-brand-name' }, BRAND),
           h('span', { class: 'fp-short-name', 'aria-hidden': 'true' }, '키우기')),
@@ -83,7 +83,7 @@ export function siteFoot(app, ...notes) {
   return h('footer', { class: 'fp-foot' },
     h('div', { class: 'fp-foot-in' },
       h('div', { class: 'fp-foot-top' },
-        ilink(app.link({ name: 'home' }), { class: 'fp-foot-brand' }, h('span', { class: 'fp-logo small', 'aria-hidden': 'true' }, icon('flag', { size: 14 })), BRAND),
+        ilink(app.link({ name: 'front' }), { class: 'fp-foot-brand' }, h('span', { class: 'fp-logo small', 'aria-hidden': 'true' }, icon('flag', { size: 14 })), BRAND),
         h('nav', { class: 'fp-foot-links', 'aria-label': '바닥 바로 가기' },
           ilink(app.link({ name: 'home' }), null, '영토 지도'),
           ilink(app.link({ name: 'boss' }), null, '지금 보스전'),

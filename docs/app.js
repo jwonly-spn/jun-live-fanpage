@@ -3,12 +3,12 @@
 //  보스전 보기(2026-11-19): /boss(지금 보스전 목록) · /boss/<판 번호> · /b/<DJ 주소>(채팅 생중계 링크) — views/boss.js(그 화면에 갈 때만 받는다).
 // 시즌 1 주소(k/…, items)·예전 팬페이지 주소(p/…, studio, app)는 첫 화면으로 바꾸고(캐릭터 주소였으면 그 아이디로 찾기) 한 줄 알린다.
 // 2026-12-01: 12월 1일 0시 전 "시즌 2 예고" 화면과 날짜 갈래(예전 app.js → lib/launch.js · views/teaser.js)를 걷어내고, 시즌 2 길잡이(예전 s2-app.js)를 이 시작점으로 옮겼다.
-import { computeBase, parseRoute, buildPath } from './lib/route.js';
-import { syncClock } from './lib/clock.js';
+import { computeBase, parseRoute, buildPath, frontName } from './lib/route.js';
+import { syncClock, siteNow, S3_START } from './lib/clock.js';
 
 // 서버 시각에 맞춘 시계(lib/clock.js — 첫 화면의 "남은 날"): 화면 그리기와 따로 묻는다(기다리지 않음). 이 창에서 물은 적이 있으면 묻지 않고 그 차이를 바로 쓴다.
 const session = (() => { try { return window.sessionStorage; } catch { return null; } })();
-syncClock({ url: new URL('./notice.json', import.meta.url).href, session }).catch(() => {});
+syncClock({ url: new URL('./notice.json', import.meta.url).href, session }).catch(() => {}).then(() => checkFront());
 
 const BASE = computeBase(new URL(import.meta.url).pathname);
 const root = document.getElementById('app');
@@ -28,6 +28,17 @@ const MOVED = {
   notfound: '찾는 페이지가 없어서 첫 화면으로 왔어요.',
 };
 
+let shown = '', frontTimer = 0;
+function waitStart() {
+  const left = S3_START - siteNow();
+  if (shown === 'home' && left > 0) frontTimer = setTimeout(checkFront, Math.max(50, Math.min(30000, left)));
+}
+function checkFront() {
+  if (!shown) return;
+  if (frontName(siteNow(), S3_START, location.hash) !== shown) { render({ scroll: true }); return; }
+  clearTimeout(frontTimer);
+  waitStart();
+}
 let token = 0, lastPath = location.pathname + location.search;
 async function render({ scroll = false } = {}) {
   const my = ++token;
@@ -38,11 +49,16 @@ async function render({ scroll = false } = {}) {
   if (route.name === 'old' || route.name === 'notfound') {
     moved = route.name;
     // 시즌 1 주소는 찾기 칸(#find)으로 — 안내와 아이디 찾기가 거기 있다
-    history.replaceState(null, '', app.link({ name: 'home', id: route.id }) + (route.id || moved === 'old' ? '#find' : ''));
+    history.replaceState(null, '', app.link({ name: moved === 'old' ? 'home' : 'front', id: route.id }) + (route.id || moved === 'old' ? '#find' : ''));
     route = parseRoute(location.pathname, BASE, location.search);
     if (moved === 'notfound') import('./lib/dom.js').then(({ toast }) => toast(MOVED.notfound)).catch(() => {});
   }
   lastPath = location.pathname + location.search;
+  // 첫 화면은 날짜에 맞춰 고른다. 0시 전에 열어 둔 화면도 checkFront 가 시작 때 바꾼다.
+  shown = route.name === 'front' ? frontName(siteNow(), S3_START, location.hash) : '';
+  if (shown) route = { ...route, name: shown };
+  clearTimeout(frontTimer);
+  waitStart();
   document.body.dataset.route = route.name;
   try {
     if (route.name === 'boss' || route.name === 'watch' || route.name === 'live') {
