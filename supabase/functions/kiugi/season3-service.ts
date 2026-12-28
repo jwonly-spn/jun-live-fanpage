@@ -8,7 +8,6 @@ import {
   END,
   fresh,
   type Game,
-  plan,
   play,
   presence,
   register,
@@ -73,7 +72,7 @@ export async function season3(
     ? await v.sha256hex([id, device, receipt, p.delivery].join(":"))
     : null;
   for (let attempt = 0; attempt < 8; attempt++) {
-    const { version, state, count, duplicate } = await store.s3Read(receipt);
+    const { version, state, duplicate } = await store.s3Read(receipt);
     if (duplicate && !delivery) return { duplicate: true };
     if (delivery) {
       const cached = (duplicate ? (await store.s3Read(null)).state : state)
@@ -85,7 +84,6 @@ export async function season3(
     // 첫 참가 이전의 빈 날짜에는 폭탄을 쌓지 않는다.
     if (!state) {
       g.at = at;
-      g.count = count;
     }
     if (!g.rooms[id] && !join) {
       if (pulse) return { joined: false };
@@ -99,7 +97,6 @@ export async function season3(
       };
     }
     advance(g, Math.max(at, g.at), rand);
-    if (g.at < END && count !== g.count) plan(g, count, rand);
     if (join && !g.rooms[id]) {
       if (g.at >= END) throw v.fail(409, "시즌3 참여가 끝났어요.");
       if (
@@ -154,20 +151,19 @@ export async function operate(
   rand: () => number,
 ) {
   for (let n = 0; n < 8; n++) {
-    const { version, state, count } = await store.s3Read(null);
+    const { version, state } = await store.s3Read(null);
     if (!state || at < START) return null;
     const g: Game = state;
     advance(g, Math.max(g.at, at), rand);
-    if (g.at < END && count !== g.count) plan(g, count, rand);
     const winner = action === "draw" ? draw(g, rand) : g.winner;
     const board = standings(g);
     if (await store.s3Write(version, null, g, board) === "ok") {
       return {
         board,
         winner,
-        issued: g.issued,
+        issued: g.serial,
         active: g.bombs.length,
-        scheduled: g.schedule.length,
+        waiting: g.bombs.filter((b) => !b.vote).length,
       };
     }
   }

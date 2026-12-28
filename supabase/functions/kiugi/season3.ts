@@ -29,6 +29,8 @@ type Room = {
   balls: number;
   people: Record<string, Wallet>;
   until: number;
+  bombLeft: number;
+  freshWins: number;
   excluded: boolean;
   notices: string[];
   results: { id: number; kind: number; risk: number }[];
@@ -44,7 +46,7 @@ type Bomb = {
   risk: number;
   room: string;
   arrived: number;
-  wait: number;
+  first: boolean;
   vote?: Vote;
   from?: string;
 };
@@ -53,11 +55,6 @@ export type Game = {
   rooms: Record<string, Room>;
   bows: Record<string, Bow>;
   bombs: Bomb[];
-  count: number;
-  schedule: number[];
-  plannedDay: number;
-  issued: number;
-  lastDrop: number;
   serial: number;
   winner?: string;
   deliveries?: Record<string, { until: number; result: unknown }>;
@@ -68,11 +65,6 @@ export function fresh(): Game {
     rooms: {},
     bows: {},
     bombs: [],
-    count: 3,
-    schedule: [],
-    plannedDay: -1,
-    issued: 0,
-    lastDrop: 0,
     serial: 0,
   };
 }
@@ -231,33 +223,14 @@ export function play(g: Game, id: string, c: Chat, rand: Random): Answer {
   };
 }
 
-// 같은 날 수량을 바꾸면 앞으로 나올 몫만 다시 뽑는다.
-const GAP = 180 * MIN;
-export function plan(g: Game, count: number, rand: Random) {
-  if (
-    !Number.isInteger(count) || count < 0 || count > DAY / GAP || g.at >= END
-  ) throw Error("하루 신규 수량과 시즌 기간을 확인해 주세요.");
-  if (day(g.at) !== g.plannedDay) {
-    g.issued = 0;
-    g.plannedDay = day(g.at);
-  }
-  g.count = count;
-  let first = Math.max(g.at, g.lastDrop + GAP);
-  const limit = START + (day(g.at) + 1) * DAY;
-  const needed = Math.max(0, count - g.issued);
-  let n = Math.min(needed, Math.max(0, Math.ceil((limit - first) / GAP)));
-  g.schedule = [];
-  while (n > 0) {
-    const t = first + Math.floor(rand() * (limit - first - (n - 1) * GAP));
-    g.schedule.push(t);
-    first = t + GAP;
-    n--;
-  }
-  return {
-    today: g.issued + g.schedule.length,
-    missing: needed - g.schedule.length,
-    tomorrow: count,
-  };
+export const BOMB_GAP = 30 * MIN;
+const MAX_RISK = 70;
+// 첫 방의 보정은 전달하지 않는다. 같은 폭탄의 두 번째 방은 반드시 15%다.
+export function freshRisk(wins: number) {
+  return Math.min(MAX_RISK, 10 + 25 * wins);
+}
+export function passedRisk(first: boolean, risk: number) {
+  return first ? 15 : Math.min(MAX_RISK, risk + 10);
 }
 export function register(g: Game, id: string, name: string) {
   if (g.at >= END) throw Error("시즌이 끝났어요.");
@@ -266,6 +239,8 @@ export function register(g: Game, id: string, name: string) {
     balls: 0,
     people: {},
     until: 0,
+    bombLeft: BOMB_GAP,
+    freshWins: 0,
     excluded: false,
     notices: [],
     results: [],
@@ -297,10 +272,10 @@ function deliver(g: Game, b: Bomb, rand: Random) {
   if (!ids.length) return;
   b.room = ids[Math.floor(rand() * ids.length)];
   b.arrived = g.at;
-  b.wait = g.rooms[b.room].until > g.at ? 0 : 30 * MIN;
 }
 function begin(g: Game, b: Bomb) {
   const r = g.rooms[b.room], basis: Record<string, number> = {};
+  b.risk = b.first ? freshRisk(r.freshWins ?? 0) : Math.min(MAX_RISK, b.risk);
   for (const [user, w] of Object.entries(r.people)) {
     settle(w, g.at);
     basis[user] = Math.max(0, w.money + w.gold.length * PRICE);
@@ -317,8 +292,10 @@ function finish(g: Game, b: Bomb, go: boolean, rand: Random) {
   if (r.until > g.at) {
     r.results.push({ id: b.id, kind: pass ? 0 : go ? 1 : 2, risk: b.risk });
   }
+  if (b.first) r.freshWins = pass ? Math.min(3, (r.freshWins ?? 0) + 1) : 0;
   if (pass) {
-    b.risk = Math.min(100, b.risk + 5);
+    b.risk = passedRisk(b.first, b.risk);
+    b.first = false;
     b.from = b.room;
     b.room = "";
     b.arrived = g.at + draft.travel;
@@ -353,13 +330,6 @@ export function advance(g: Game, to: number, rand: Random) {
   if (to < g.at) return;
   for (;;) {
     const t = g.at;
-    if (t < END && g.plannedDay !== day(t)) plan(g, g.count, rand);
-    if (t < END && g.schedule.length && g.schedule[0] <= t) {
-      g.schedule.shift();
-      g.lastDrop = t;
-      g.issued++;
-      g.bombs.push({ id: ++g.serial, room: "", arrived: t, wait: 0, risk: 10 });
-    }
     for (const b of [...g.bombs]) {
       if (b.vote && b.vote.end <= t) {
         const v = b.vote, { go, stop } = counts(v);
@@ -388,35 +358,54 @@ export function advance(g: Game, to: number, rand: Random) {
       }
     }
     const busy = new Set(g.bombs.filter((b) => b.vote).map((b) => b.room));
-    const waiting = g.bombs.filter((b) => b.room && !b.vote).sort((a, b) =>
-      a.arrived - b.arrived || a.id - b.id
-    );
-    for (const b of waiting) {
-      if (busy.has(b.room)) continue;
-      busy.add(b.room);
-      if (t >= END || (!b.wait && g.rooms[b.room].until > t)) begin(g, b);
+    const waiting = new Map<string, Bomb>();
+    for (const b of g.bombs) {
+      if (!b.room || b.vote) continue;
+      const prior = waiting.get(b.room);
+      if (
+        !prior || b.arrived < prior.arrived ||
+        (b.arrived === prior.arrived && b.id < prior.id)
+      ) waiting.set(b.room, b);
+    }
+    // 방별 방송 시간만 누적한다. 전달받은 것이 있으면 새 폭탄 대신 한 개만 연다.
+    const rooms = Object.entries(g.rooms);
+    for (const [id, r] of rooms) {
+      if (busy.has(id)) continue;
+      let b = waiting.get(id);
+      if (t >= END) {
+        if (b) begin(g, b);
+        continue;
+      }
+      r.bombLeft ??= BOMB_GAP;
+      if (r.until <= t || r.bombLeft > 0) continue;
+      if (!b) {
+        b = { id: ++g.serial, room: id, arrived: t, first: true, risk: 10 };
+        g.bombs.push(b);
+      }
+      r.bombLeft = BOMB_GAP;
+      begin(g, b);
     }
     if (t === to) return;
-    let next = to;
-    if (t < END) {
-      next = Math.min(
-        next,
-        START + (day(t) + 1) * DAY,
-        g.schedule[0] ?? Infinity,
-      );
-    }
+    let next = t < END ? Math.min(to, END) : to;
     for (const b of g.bombs) {
       if (b.vote) next = Math.min(next, b.vote.end);
-      else if (!b.room) { if (b.arrived > t) next = Math.min(next, b.arrived); }
-      else {
-        const until = g.rooms[b.room].until;
-        if (t < END) next = Math.min(next, b.arrived + DAY);
-        if (until > t && b.wait > 0) next = Math.min(next, t + b.wait, until);
-      }
+      else if (!b.room) {
+        if (b.arrived > t) next = Math.min(next, b.arrived);
+      } else if (t < END) next = Math.min(next, b.arrived + DAY);
     }
-    for (const b of waiting) {
-      if (g.rooms[b.room].until > t) {
-        b.wait = Math.max(0, b.wait - (next - t));
+    if (t < END) {
+      for (const [, r] of rooms) {
+        if (r.until > t && r.bombLeft > 0) {
+          next = Math.min(next, t + r.bombLeft);
+        }
+      }
+      for (const [, r] of rooms) {
+        if (r.until > t) {
+          r.bombLeft = Math.max(
+            0,
+            (r.bombLeft ?? BOMB_GAP) - (Math.min(next, r.until) - t),
+          );
+        }
       }
     }
     g.at = next;

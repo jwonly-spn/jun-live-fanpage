@@ -4,12 +4,11 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import {operate} from '../supabase/functions/kiugi/season3-service.ts';
 import { world, signed, body } from './kiugi-world.mjs';
-import { START, DAY, END, fresh, register, plan, play, advance, current, presence, standings, draw } from '../supabase/functions/kiugi/season3.ts';
+import { START, DAY, END, fresh, register, play, advance, current, presence, standings, draw } from '../supabase/functions/kiugi/season3.ts';
 
 const zero=()=>0, high=()=>0.9999, mid=()=>0.5, M=60000;
 function setup(){
   const g=fresh();
-  plan(g,0,mid);
   register(g,'a','먼치');register(g,'b','먼치둘');
   return g;
 }
@@ -17,7 +16,8 @@ const chat=(g,text,rand=mid,id='a',user='u',dj=false)=>play(g,id,{text,user,dj},
 const tick=(g,t)=>advance(g,t,mid);
 const live=(g,id,until=END)=>presence(g,id,until,mid);
 function drop(g,room='a',wait=0,risk=10){
-  g.bombs.push({id:++g.serial,arrived:g.at,room,risk,wait});
+  g.rooms[room].bombLeft=wait;
+  g.bombs.push({id:++g.serial,arrived:g.at,room,risk,first:risk===10});
   tick(g,g.at);
 }
 test('한국 자정과 방 이동 뒤에도 5분 경계를 지키고 첫 회 황금은 없음',()=>{
@@ -68,18 +68,51 @@ test('묶음도 구슬마다 다시 계산, 50개 차이가 49개로 줄 때 30%
   assert.match(chat(g,'!키우기').text,/1개/);
   assert.equal(g.rooms.a.balls,1);
 });
-test('신규는 날짜 경계까지 최소 세 시간, 수량 변경은 진행 중인 폭탄 보존',()=>{
-  const g=setup();plan(g,3,high);tick(g,START+DAY-1);
-  assert.equal(g.issued,3);assert.equal(g.bombs.length,3);
-  const last=g.lastDrop;
+test('방별 30분, 새 폭탄 고 성공 때 10·35·60·70%와 스톱 초기화',()=>{
+  const g=setup();
   tick(g,START+DAY);
-  const times=[last,...g.schedule];
-  for(let i=1;i<times.length;i++)assert.ok(times[i]-times[i-1]>=180*M);
-  assert.equal(plan(g,8,zero).missing,0);
-  assert.equal(plan(g,0,zero).today,0);assert.equal(g.bombs.length,3);
-  tick(g,START+2*DAY-1);assert.equal(plan(g,3,zero).missing,2);
+  assert.equal(g.serial,0);
+  const from=g.at;
+  live(g,'a');
+  for(const [i,risk] of [10,35,60,70,70,10].entries()){
+    const at=from+(i+1)*30*M;
+    tick(g,at-1);assert.equal(current(g,'a'),null);
+    tick(g,at);live(g,'a');
+    assert.equal(current(g,'a').risk,risk);
+    chat(g,i===4?'!스톱':'!고');chat(g,i===4?'!스톱':'!고');
+    advance(g,at+2*M,high);
+    assert.equal(current(g,'a'),null);
+  }
+  assert.equal(g.serial,6);
+  assert.equal(g.rooms.a.freshWins,1);
+  assert.equal(g.bombs.length,5);
+  assert.ok(g.bombs.every(b=>!b.first&&b.risk===15));
 });
-test('오프라인 누적 10+20분, 중복 표, 종료 뒤 동점과 DJ 최종 선택, 연속 투표',()=>{
+test('보정 70%에서 폭발하면 즉시 구슬 차감, 다음 새 폭탄 10%',()=>{
+  const g=setup();live(g,'a');g.rooms.a.freshWins=3;
+  tick(g,START+30*M);chat(g,'!고');advance(g,g.at+2*M,()=>.69999);
+  assert.equal(g.rooms.a.balls,-1);
+  tick(g,START+60*M);assert.equal(current(g,'a').risk,10);
+});
+test('같은 폭탄이 넘어갈 때 두 번째는 15%, 다음은 10%포인트씩 최대 70%',()=>{
+  const g=setup();
+  g.rooms.a.freshWins=3;g.rooms.b.freshWins=2;
+  let id='a';
+  for(const risk of [70,15,25,35,45,55,65,70,70]){
+    live(g,id);
+    advance(g,g.at+g.rooms[id].bombLeft,high);
+    const v=current(g,id);
+    assert.equal(v.id,1);assert.equal(v.risk,risk);
+    chat(g,'!고',mid,id);advance(g,g.at+2*M,()=>.70);
+    live(g,id,g.at);
+    advance(g,g.at+1000,high);
+    id=id==='a'?'b':'a';
+  }
+  assert.equal(g.rooms.b.freshWins,2);
+  assert.equal(g.rooms.a.freshWins,3);
+  assert.equal(g.serial,1);
+});
+test('오프라인 누적 10+20분, 중복 표, 종료 뒤 동점과 DJ 최종 선택, 대기 폭탄은 다음 30분에 투표',()=>{
   const g=setup();drop(g,'a',30*M);drop(g,'a',30*M);
   live(g,'a',START+10*M);tick(g,START+60*M);live(g,'a');
   tick(g,START+80*M-1);assert.equal(current(g,'a'),null);
@@ -87,9 +120,11 @@ test('오프라인 누적 10+20분, 중복 표, 종료 뒤 동점과 DJ 최종 �
   assert.equal(current(g,'a').go,1);assert.equal(current(g,'a').stop,1);
   tick(g,g.at+2*M);assert.ok(current(g,'a').tie);chat(g,'!고');
   assert.ok(current(g,'a').tie);chat(g,'!고',mid,'a','dj',true);
-  assert.equal(current(g,'a').id,2);assert.equal(current(g,'a').go,0);
+  assert.equal(current(g,'a'),null);
   tick(g,g.at+1000);assert.equal(g.bombs[0].room,'b');assert.equal(g.bombs[0].risk,15);
-  live(g,'a',g.at);tick(g,START+84*M+10000);assert.equal(g.bombs.length,1);
+  tick(g,START+110*M-1);assert.equal(current(g,'a'),null);
+  tick(g,g.at+1);assert.equal(current(g,'a').id,2);assert.equal(current(g,'a').go,0);
+  live(g,'a',g.at);tick(g,START+112*M+10000);assert.equal(g.bombs.length,1);
 });
 test('24시간 미투표는 피해 없이 확률을 유지해 재배정, 복귀하면 다시 후보',()=>{
   const g=setup();drop(g,'a',30*M,35);
@@ -125,7 +160,7 @@ test('가상 PostgreSQL과 서명 요청 · 두 앱 동시 수신 및 재시도,
     await db.exec(readFileSync(new URL('../supabase/migrations/20261228_kg_s3.sql',import.meta.url),'utf8'));
     await db.exec('set role anon');
     await assert.rejects(db.query('select * from public.kg_s3'),/permission denied/);
-    await db.exec('set role service_role; update public.kg_s3 set daily_count=0');
+    await db.exec('set role service_role;');
     const one=async(q,params=[])=>(await db.query(q,params)).rows[0].val;
     const w=world({now:START-1}),a=w.approve(),b=w.approve();
     for(const k of [a,b])w.store.members.set(k.id,{member:'same-member',program:'bot'});
