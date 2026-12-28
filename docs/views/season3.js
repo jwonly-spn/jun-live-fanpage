@@ -170,7 +170,7 @@ function renderBoard(root, app) {
         h('div', { class: 's3-find' }, h('label', null, icon('search'), input), order)),
       result, stage, cards,
       ilink(app.link({ name: 'home' }), { class: 's3-map' }, icon('chevron-left', { size: 16 }), '시즌2 지도 보기')),
-    guide);
+    guide, machine.cinema);
   root.replaceChildren(...nightTop(app), panel, siteFoot(app));
 
   let lastStage;
