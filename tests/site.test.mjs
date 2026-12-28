@@ -52,7 +52,7 @@ test('주소: 첫 화면·도감(?id= 아이디) · 시즌 1·예전 팬페이�
   assert.equal(buildPath('/', { name: 'dex', id: '<b>' }), '/dex', '이상한 아이디는 주소에 넣지 않는다');
 });
 
-test('모든 화면 모듈을 문법 오류 없이 읽는다 · 시즌 1 화면·그림·도구는 없다 · 사이트는 닉네임을 다루지 않는다', async () => {
+test('모든 화면 모듈을 문법 오류 없이 읽는다 · 시즌 1 화면·그림·도구는 없다 · 시즌3 소원에만 닉네임을 표시한다', async () => {
   for (const f of (await siteScripts()).filter((x) => x !== 'app.js' && x !== 'spoon.js')) await import(`../docs/${f}`);
   for (const f of ['app.js', 'spoon.js']) {
     const r = spawnSync(process.execPath, ['--check', docs + f], { encoding: 'utf8' });
@@ -70,7 +70,15 @@ test('모든 화면 모듈을 문법 오류 없이 읽는다 · 시즌 1 화면�
     assert.doesNotMatch(src, /views\/(character|items|kiugi|feed|cards|album|intro)\.js|lib\/(kiugi-draw|kiugi-hd|kiugi-save|try-on|raster|swr)\.js/, f + ': 걷어낸 시즌 1 모듈을 부르지 않는다');
     assert.doesNotMatch(code(src), /teaser|s2-app|launch\.js|kg_s2_(open|go)\b|\/(me|hearts)\.js'/, f + ': 걷어낸 예고 화면·날짜 갈래를 부르지 않는다');
     assert.doesNotMatch(src, /functions\/v1\/fanpage|fp-photos|팬페이지 꾸미기/, f);
-    assert.doesNotMatch(src, /닉네임|nickname/i, f + ': 사이트는 스푼 닉네임을 다루지 않는다');
+    if (f === 'views/season3.js') {
+      const wishView = src.match(/function wishBook\(\) \{[\s\S]+?\n\}/)?.[0];
+      assert.match(wishView, /wish\.nickname/);
+      assert.match(wishView, /wish\.room/);
+      assert.doesNotMatch(wishView, /userId|accountId|innerHTML|\.tag\b/);
+      assert.doesNotMatch(src.replace(wishView, '').replace('소원과 닉네임, DJ 방 이름이 공개돼요.', ''), /닉네임|nickname/i);
+    } else {
+      assert.doesNotMatch(src, /닉네임|nickname/i, f + ': 시즌3 소원 외에는 닉네임을 다루지 않는다');
+    }
   }
 });
 

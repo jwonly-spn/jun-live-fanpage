@@ -68,7 +68,7 @@ export type Game = {
   rooms: Record<string, Room>;
   bows: Record<string, Bow>;
   wished?: Record<string, true>;
-  wishes?: string[];
+  wishes?: (string | { text: string; nickname: string; room: string })[];
   bombs: Bomb[];
   serial: number;
   winner?: string;
@@ -121,7 +121,12 @@ export function draw(g: Game, rand: Random) {
 }
 export const COMMAND =
   /^!(소원|세배|아이템|복주머니|황금구매|황금복주머니|키우기|고|스톱)(?:\s+(.+))?$/u;
-export type Chat = { user: string; text: string; dj: boolean };
+export type Chat = {
+  user: string;
+  text: string;
+  dj: boolean;
+  nickname?: string;
+};
 export type Answer = { text: string; found?: number; total?: number };
 export function play(g: Game, id: string, c: Chat, rand: Random): Answer {
   const r = g.rooms[id], at = g.at, user = c.user;
@@ -154,16 +159,26 @@ export function play(g: Game, id: string, c: Chat, rand: Random): Answer {
       /[\p{Cc}\p{Bidi_Control}]/u.test(arg)
     ) {
       return {
-        text: "예) !소원 부자되게 해주세요\n소원 내용만 키우기.com에 공개돼요.",
+        text:
+          "예) !소원 부자되게 해주세요\n키우기.com에 소원과 닉네임, DJ 방 이름이 공개돼요.",
       };
     }
   }
   const w = r.people[user] ??= { day: day(at), bags: 0, gold: [], money: 0 };
   settle(w, at);
   if (cmd === "소원") {
-    // 공개 목록에는 작성자나 방 식별자를 넣지 않아요.
+    // 방 이름은 등록된 방에서 가져와요. 계정 번호와 방 식별자는 공개하지 않아요.
+    const nickname = typeof c.nickname === "string"
+      ? Array.from(
+        c.nickname.replace(/[\p{Cc}\p{Bidi_Control}\p{Cs}]/gu, "").trim(),
+      ).slice(0, 100).join("")
+      : "";
     (g.wished ??= {})[user] = true;
-    (g.wishes ??= []).push(arg);
+    (g.wishes ??= []).push({
+      text: arg,
+      nickname: nickname || "청취자",
+      room: r.name,
+    });
     w.bags += 5;
     return {
       text:

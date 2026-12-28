@@ -12,7 +12,7 @@ function setup(){
   register(g,'a','먼치');register(g,'b','먼치둘');
   return g;
 }
-const chat=(g,text,rand=mid,id='a',user='u',dj=false)=>play(g,id,{text,user,dj},rand);
+const chat=(g,text,rand=mid,id='a',user='u',dj=false,nickname='달빛먼치')=>play(g,id,{text,user,dj,nickname},rand);
 const tick=(g,t)=>advance(g,t,mid);
 const live=(g,id,until=END)=>presence(g,id,until,mid);
 function drop(g,room='a',wait=0,risk=10){
@@ -34,11 +34,14 @@ test('소원은 계정마다 시즌에 한 번, 남긴 방에만 일반 복주�
   tick(g,START+DAY);
   assert.match(chat(g,'!소원 다시',mid,'b').text,/이미/);
   assert.equal(g.rooms.b.people.u,undefined);
-  chat(g,'!소원 <꿈> & 건강!',mid,'b','u2');
+  chat(g,'!소원 <꿈> & 건강!',mid,'b','u2',false,'  눈꽃먼치\u202e ');
   assert.equal(g.rooms.b.people.u2.bags,5);
   tick(g,END);
   assert.match(chat(g,'!소원 마감',mid,'b','u3').text,/끝났/);
-  assert.deepEqual(standings(g).wishes,['부자되게 해주세요','<꿈> & 건강!']);
+  assert.deepEqual(standings(g).wishes,[
+    {text:'부자되게 해주세요',nickname:'달빛먼치',room:'먼치'},
+    {text:'<꿈> & 건강!',nickname:'눈꽃먼치',room:'먼치둘'}
+  ]);
 });
 test('한국 자정과 방 이동 뒤에도 5분 경계를 지키고 첫 회 황금은 없음',()=>{
   const g=setup();
@@ -259,7 +262,7 @@ test('가상 PostgreSQL과 서명 요청 · 두 앱 동시 수신 및 재시도,
       s3Write:(v,r,g,board)=>one('select public.kg_s3_write($1,$2,$3,$4) as val',[v,r,JSON.stringify(g),JSON.stringify(board)]),
       s3Board:()=>one('select board as val from public.kg_s3'),
     });
-    const send=(k,text,ev,dj=false,delivery)=>w.post(signed(k,{event:ev.repeat(64),name:'먼치',text,dj,user:dj?7:10,delivery},{at:w.clock.now,action:'season3'})).then(body);
+    const send=(k,text,ev,dj=false,delivery)=>w.post(signed(k,{event:ev.repeat(64),name:dj?'먼치':'가짜방',nickname:'달빛먼치',text,dj,user:dj?7:10,delivery},{at:w.clock.now,action:'season3'})).then(body);
     assert.equal((await w.get('season3')).status,404);
     assert.equal((await send(a,'!시즌3참가','a',true)).status,409);w.clock.now++;
     assert.equal((await send(a,'!시즌3참가','b')).status,400);
@@ -285,7 +288,8 @@ test('가상 PostgreSQL과 서명 요청 · 두 앱 동시 수신 및 재시도,
     assert.equal(wishes.filter(r=>r.json.answer.text.includes('이미')).length,1);
     assert.equal((await balance()).bags,before+5);
     const posted=(await body(await w.get('season3'))).json.wishes;
-    assert.equal(posted.length,1);assert.ok(['부자되게 해주세요','두 번째'].includes(posted[0]));
+    assert.equal(posted.length,1);assert.ok(['부자되게 해주세요','두 번째'].includes(posted[0].text));
+    assert.deepEqual(posted[0],{text:posted[0].text,nickname:'달빛먼치',room:'먼치'});
     const ending=await operate(w.store,END,'tick',mid);
     assert.ok(ending.board.final);assert.ok((await w.store.s3Board()).final);
     assert.equal(ending.winner,undefined);

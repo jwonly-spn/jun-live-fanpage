@@ -104,12 +104,10 @@ function roomCard({ name, balls, rank }) {
       h('p', { class: 's3-count' }, '드래곤볼', h('strong', null, amount(balls)), '개')));
 }
 
-// 홈페이지에는 등록 순서대로 받은 소원 본문만 표시해요.
+// 소원은 최신순이에요. 새로 들어온 글이 읽던 카드를 밀지 않도록 등록 순번을 기억해요.
 function wishBook() {
   const size = 6;
-  let wishes = [], shown = [], page = 0;
-  const latest = h('p', { class: 's3-wish-line', dir: 'auto' });
-  const badge = h('span', { class: 's3-wish-label' });
+  let wishes = [], shown = [], page = 0, current = -1, browsing = false;
   const total = h('span', { class: 's3-wish-count' });
   const sheet = h('ol', { class: 's3-wish-sheet' });
   const status = h('p', { role: 'status' });
@@ -121,6 +119,14 @@ function wishBook() {
     h('header', null, h('h2', { id: 's3-wish-heading' }, '올해의 소원'), newer,
       h('button', { type: 'button', 'aria-label': '닫기', onclick: () => book.close() }, icon('close'))),
     sheet, pager);
+  function card(wish, index) {
+    return h('li', { class: 's3-wish-note' },
+      h('span', { class: 's3-wish-label' }, amount(index + 1) + '번째 소원'),
+      h('p', { class: 's3-wish-line', dir: 'auto' }, wish.text),
+      (wish.nickname || wish.room) && h('div', { class: 's3-wish-by' },
+        wish.nickname && h('strong', null, icon('user', { size: 15 }), h('bdi', null, wish.nickname)),
+        wish.room && h('span', null, 'DJ 방 · ', h('bdi', null, wish.room))));
+  }
   function showLatest() {
     shown = wishes;
     newer.hidden = true;
@@ -130,44 +136,88 @@ function wishBook() {
     const pages = Math.ceil(shown.length / size);
     page = Math.max(0, Math.min(index, pages - 1));
     const end = shown.length - page * size;
-    sheet.replaceChildren(...shown.slice(Math.max(0, end - size), end).reverse().map((text, i) =>
-      h('li', null, h('span', null, amount(end - i) + '번째 소원'), h('p', { dir: 'auto' }, text))));
+    sheet.replaceChildren(...shown.slice(Math.max(0, end - size), end).reverse().map((w, i) => card(w, end - i - 1)));
     prev.disabled = !page;
     next.disabled = page + 1 >= pages;
     pager.hidden = pages < 2;
     status.textContent = (page + 1) + ' / ' + pages;
     book.scrollTop = 0;
   }
-  const open = h('button', { type: 'button', class: 's3-help', 'aria-haspopup': 'dialog',
-    'aria-label': '2027년 올해의 소원 보기', disabled: true,
-    onclick: () => { showLatest(); book.showModal(); } }, '소원 보기', total, icon('chevron-right', { size: 16 }));
+  const open = h('button', { type: 'button', class: 's3-wish-all', 'aria-haspopup': 'dialog', disabled: true,
+    onclick: () => { showLatest(); book.showModal(); } }, icon('book', { size: 17 }), '소원 모아보기', total);
   const invite = h('div', { class: 's3-wish-invite' },
     h('p', null, '방송 채팅에 ', h('b', null, '!소원 부자되게 해주세요')),
-    h('p', null, '시즌에 한 번 · 남긴 방에서 일반 복주머니 5개'),
-    h('p', null, '홈페이지에는 소원 내용만 공개돼요.'));
+    h('p', null, '시즌에 한 번 · 소원을 남긴 방에서 일반 복주머니 5개'),
+    h('p', null, '소원과 닉네임, DJ 방 이름이 공개돼요.'));
+  const track = h('ul', { class: 's3-wish-track', 'aria-live': 'polite', 'aria-atomic': 'true' });
+  const jump = h('button', { type: 'button', class: 's3-wish-jump', hidden: true,
+    onclick: () => { current = wishes.length - 1; browsing = false; jump.hidden = true; paint(); right.focus(); } }, '새 소원 보기');
+  function arrow(key, direction, name) {
+    return h('button', { type: 'button', class: 's3-wish-arrow', 'aria-label': name, disabled: true,
+      onclick: () => move(direction) }, icon('chevron-' + key, { size: 24 }));
+  }
+  const left = arrow('left', -1, '이전 소원'), right = arrow('right', 1, '다음 소원');
+  const row = h('div', { class: 's3-wish-row', role: 'group', 'aria-label': '소원 넘기기' }, left, track, right);
   const section = h('section', { class: 's3-wishes', 'aria-labelledby': 's3-wish-title' },
-    h('div', { class: 's3-wish-copy' },
-      h('h2', { id: 's3-wish-title' }, '2027년 올해의 소원'),
-      invite, open),
-    h('div', { class: 's3-wish-note' }, badge, latest));
+    h('h2', { id: 's3-wish-title' }, '2027년 올해의 소원'),
+    row, h('div', { class: 's3-wish-options' }, open, jump), invite);
+  function paint(direction = 0) {
+    const n = wishes.length;
+    track.replaceChildren(...Array.from({ length: Math.min(n, 3) }, (_, i) => {
+      const index = (current - i + n) % n;
+      return card(wishes[index], index);
+    }));
+    if (direction && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      track.animate([{ transform: 'translateX(' + direction * 20 + 'px)', opacity: .7 },
+        { transform: 'none', opacity: 1 }], { duration: 210, easing: 'ease-out' });
+    }
+  }
+  function move(direction) {
+    if (wishes.length < 2) return;
+    browsing = true;
+    current = (current - direction + wishes.length) % wishes.length;
+    if (current === wishes.length - 1) jump.hidden = true;
+    paint(direction);
+  }
+  row.addEventListener('keydown', event => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    move(event.key === 'ArrowLeft' ? -1 : 1);
+  });
+  let start;
+  track.addEventListener('pointerdown', e => {
+    if (!e.isPrimary || e.button !== 0 || wishes.length < 2) return;
+    start = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    track.setPointerCapture(e.pointerId);
+  });
+  track.addEventListener('lostpointercapture', () => { start = null; });
+  track.addEventListener('pointerup', e => {
+    if (start?.id !== e.pointerId) return;
+    const dx = e.clientX - start.x, dy = e.clientY - start.y;
+    start = null;
+    if (Math.abs(dx) > Math.max(32, Math.abs(dy) * 1.3)) move(dx < 0 ? 1 : -1);
+  });
   function update(board, ended) {
     invite.hidden = ended;
-    if (!board) {
-      latest.textContent = '소원을 불러오고 있어요.';
-      return;
-    }
-    const list = Array.isArray(board.wishes) ? board.wishes.filter(t => typeof t === 'string') : [];
-    if (list.length && wishes.length === list.length && wishes.every((t, i) => t === list[i])) return;
-    wishes = list;
+    // 이전 형식에는 작성자 정보가 없어요.
+    const list = Array.isArray(board?.wishes) ? board.wishes.map(w => typeof w === 'string' ? { text: w } : w)
+      .filter(w => typeof w?.text === 'string') : [];
     const count = list.length;
-    badge.textContent = count ? amount(count) + '번째 소원' : '올해의 소원';
-    latest.textContent = count ? list[count - 1] : ended ? '남겨진 소원이 없어요.' : '첫 소원을 기다리고 있어요.';
+    const unchanged = (w, i) => w.text === list[i]?.text && w.nickname === list[i]?.nickname && w.room === list[i]?.room;
+    if (count && wishes.length === count && wishes.every(unchanged)) return;
+    const keep = browsing && count > wishes.length && wishes.every(unchanged);
+    wishes = list;
+    if (!keep) { current = count - 1; browsing = false; }
+    jump.hidden = !keep;
+    left.disabled = right.disabled = count < 2;
     open.disabled = !count;
     total.textContent = amount(count) + '개';
+    if (count) paint();
+    else track.replaceChildren(h('li', { class: 's3-wish-note' },
+      !board ? '소원을 불러오고 있어요.' : ended ? '남겨진 소원이 없어요.' : '첫 소원을 기다리고 있어요.'));
     if (book.open) {
       if (!count) book.close();
-      // 새 글이 와도 읽던 쪽과 스크롤 위치는 유지해요.
-      else if (count > shown.length && shown.every((t, i) => t === list[i])) newer.hidden = false;
+      else if (count > shown.length && shown.every(unchanged)) newer.hidden = false;
       else showLatest();
     }
   }
@@ -187,7 +237,7 @@ function howToPlay() {
     h('h3', null, '올해의 소원 남기기'),
     h('p', null, '채팅에 ', h('b', null, '!소원 부자되게 해주세요'), '처럼 적어요.',
       h('br'), '시즌에 한 번, 소원을 남긴 방에서 일반 복주머니 5개를 받아요.',
-      h('br'), '홈페이지에는 소원 내용만 공개돼요.'),
+      h('br'), '홈페이지에 소원과 닉네임, DJ 방 이름이 공개돼요.'),
     h('h3', null, '드래곤볼 모으기'),
     h('p', null, '세뱃돈 100만 원으로 ', h('b', null, '!황금구매'), '를 해요.',
       h('br'), h('b', null, '!황금복주머니'), '를 열면 우리 방에 드래곤볼이 나올 수 있어요.'),

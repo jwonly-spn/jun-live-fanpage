@@ -23,6 +23,7 @@ type Packet = {
   text?: string;
   dj?: boolean;
   name?: string;
+  nickname?: string;
 };
 const bad = () => v.fail(400, "시즌3 요청을 확인해 주세요.");
 export async function season3(
@@ -113,7 +114,12 @@ export async function season3(
           g.rooms[id].name
         } 방은 시즌3에 참가 중이에요. !세배로 시작해 보세요.`,
       }
-      : play(g, id, { user, text: p.text!, dj: p.dj! }, rand);
+      : play(
+        g,
+        id,
+        { user, text: p.text!, dj: p.dj!, nickname: p.nickname },
+        rand,
+      );
     const result = {
       joined: true,
       answer,
