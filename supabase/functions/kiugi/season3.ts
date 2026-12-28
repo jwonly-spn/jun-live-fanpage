@@ -31,11 +31,24 @@ type Room = {
   until: number;
   bombLeft: number;
   freshWins: number;
+  bombDay: number;
+  bombsToday: number;
+  savedBalls: number;
   excluded: boolean;
   notices: string[];
-  results: { id: number; kind: number; risk: number }[];
+  results: {
+    id: number;
+    kind: number;
+    risk: number;
+    round: number;
+    saved: number;
+    claimed: number;
+    lost: number;
+  }[];
 };
 type Vote = {
+  round: number;
+  risk: number;
   end: number;
   votes: Record<string, boolean>;
   basis: Record<string, number>;
@@ -120,9 +133,9 @@ export function play(g: Game, id: string, c: Chat, rand: Random): Answer {
   ) return { text: "명령어와 수량을 확인해 주세요." };
   if (cmd === "키우기") {
     return {
-      text: `우리 방 드래곤볼은 ${
-        fmt(r.balls)
-      }개예요. 다른 방 현황은 키우기.com에서 볼 수 있어요.`,
+      text: `우리 방 드래곤볼은 ${fmt(r.balls)}개예요.${
+        r.savedBalls ? ` 스톱으로 받을 구슬은 ${r.savedBalls}개예요.` : ""
+      } 다른 방 현황은 키우기.com에서 볼 수 있어요.`,
     };
   }
   if (cmd === "고" || cmd === "스톱") return vote(g, id, c, cmd === "고", rand);
@@ -241,6 +254,9 @@ export function register(g: Game, id: string, name: string) {
     until: 0,
     bombLeft: BOMB_GAP,
     freshWins: 0,
+    bombDay: day(g.at),
+    bombsToday: 0,
+    savedBalls: 0,
     excluded: false,
     notices: [],
     results: [],
@@ -258,7 +274,9 @@ export function current(g: Game, id: string) {
   return b?.vote
     ? {
       id: b.id,
-      risk: b.risk,
+      risk: b.vote.risk,
+      round: b.vote.round,
+      saved: g.rooms[id].savedBalls,
       until: b.vote.end,
       tie: b.vote.tie,
       ...counts(b.vote),
@@ -280,17 +298,46 @@ function begin(g: Game, b: Bomb) {
     settle(w, g.at);
     basis[user] = Math.max(0, w.money + w.gold.length * PRICE);
   }
-  b.vote = { end: g.at + 2 * MIN, votes: {}, basis, tie: false };
+  // 투표 시작 시점의 회차를 보존한다. 시즌 종료 후 대기분은 마지막 날에 속한다.
+  const today = day(Math.min(g.at, END - 1));
+  if (r.bombDay !== today) {
+    r.bombDay = today;
+    r.bombsToday = 0;
+  }
+  r.savedBalls ??= 0;
+  const round = ++r.bombsToday;
+  // 이 방의 판정만 50%다. b.risk는 다음 방에 넘길 때 쓸 원래 확률이다.
+  const risk = round >= 5 ? 50 : b.risk;
+  b.vote = { end: g.at + 2 * MIN, votes: {}, basis, tie: false, round, risk };
+  const bonusText = round >= 5 ? " 성공하면 구슬 1개를 쌓아요." : "";
+  const savedText = r.savedBalls
+    ? ` !스톱으로 ${r.savedBalls}개를 받고, 터지면 쌓은 구슬을 모두 잃어요.`
+    : "";
   announce(
     r,
-    `폭탄이 왔어요! 2분 동안 !고 또는 !스톱으로 투표해 주세요. 폭발 확률은 ${b.risk}%예요.`,
+    `오늘 ${round}번째 폭탄! 2분 안에 !고 또는 !스톱으로 투표해요. 폭발 확률 ${risk}%.${bonusText}${savedText}`,
   );
 }
 function finish(g: Game, b: Bomb, go: boolean, rand: Random) {
   const r = g.rooms[b.room], v = b.vote!;
-  const pass = go && rand() * 100 >= b.risk;
+  const pass = go && rand() * 100 >= v.risk;
+  const bonus = v.round >= 5;
+  // 밤이 지나도 이미 쌓은 구슬은 다음 스톱 또는 폭발 때까지 유지한다.
+  const saved = r.savedBalls ?? 0;
+  const claimed = !go ? saved : 0;
+  const lost = go && !pass ? saved : 0;
+  r.savedBalls = pass ? saved + (bonus ? 1 : 0) : 0;
+  r.balls += claimed;
   if (r.until > g.at) {
-    r.results.push({ id: b.id, kind: pass ? 0 : go ? 1 : 2, risk: b.risk });
+    r.results.push({
+      id: b.id,
+      kind: pass ? 0 : go ? 1 : 2,
+      risk: v.risk,
+      round: v.round,
+      saved: r.savedBalls,
+      claimed,
+      lost,
+    });
   }
   if (b.first) r.freshWins = pass ? Math.min(3, (r.freshWins ?? 0) + 1) : 0;
   if (pass) {
@@ -300,13 +347,24 @@ function finish(g: Game, b: Bomb, go: boolean, rand: Random) {
     b.room = "";
     b.arrived = g.at + draft.travel;
     delete b.vote;
-    announce(r, "고 성공! 폭탄을 넘겼어요.");
+    announce(
+      r,
+      bonus
+        ? `고 성공! 폭탄을 넘기고 구슬 1개를 더 쌓았어요. 스톱하면 ${r.savedBalls}개를 받아요.`
+        : "고 성공! 폭탄을 넘겼어요.",
+    );
     return;
   }
   if (go) r.balls--;
   for (const [user, base] of Object.entries(v.basis)) {
     r.people[user].money -= Math.floor(base / (go ? 5 : 10));
   }
+  const textForRoom = go
+    ? (lost ? `쌓아 둔 구슬 ${lost}개가 모두 사라졌어요. ` : "") +
+      "방 구슬 1개와 청취자마다 기준액의 20%를 잃었어요."
+    : (claimed ? `쌓아 둔 구슬 ${claimed}개를 받았어요. ` : "") +
+      "청취자마다 기준액의 10%를 잃었어요.";
+  announce(r, textForRoom);
   g.bombs.splice(g.bombs.indexOf(b), 1);
   const text = `${r.name} 방에서 ${
     go ? "고를 골라 폭탄이 터졌어요." : "스톱을 골랐어요."

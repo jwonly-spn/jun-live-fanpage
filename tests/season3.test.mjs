@@ -74,7 +74,7 @@ test('방별 30분, 새 폭탄 고 성공 때 10·35·60·70%와 스톱 초기�
   assert.equal(g.serial,0);
   const from=g.at;
   live(g,'a');
-  for(const [i,risk] of [10,35,60,70,70,10].entries()){
+  for(const [i,risk] of [10,35,60,70,50,50].entries()){
     const at=from+(i+1)*30*M;
     tick(g,at-1);assert.equal(current(g,'a'),null);
     tick(g,at);live(g,'a');
@@ -88,6 +88,75 @@ test('방별 30분, 새 폭탄 고 성공 때 10·35·60·70%와 스톱 초기�
   assert.equal(g.bombs.length,5);
   assert.ok(g.bombs.every(b=>!b.first&&b.risk===15));
 });
+test('5번째부터 방마다 성공할 때 한 개씩 쌓고 스톱으로 딱 한 번 받음',()=>{
+  const g=setup();live(g,'a');
+  chat(g,'!아이템');const r=g.rooms.a,w=r.people.u;
+  r.balls=10;
+  for(let i=1;i<=7;i++){
+    tick(g,START+i*30*M);live(g,'a');
+    const v=current(g,'a');
+    assert.equal(v.round,i);
+    assert.equal(v.risk,[10,35,60,70,50,50,50][i-1]);
+    assert.equal(v.saved,Math.max(0,i-5));
+    if(i===5)w.money=1000000;
+    if(i===7)assert.match(chat(g,'!키우기').text,/받을 구슬은 2개/);
+    chat(g,'!고');chat(g,i===7?'!스톱':'!고');
+    advance(g,g.at+2*M,i<=4?high:mid);
+    assert.equal(r.savedBalls,i<5||i===7?0:i-4);
+    assert.equal(r.balls,i===7?12:10);
+    assert.equal(standings(g).rooms[0].slots,i===7?12:10);
+  }
+  assert.equal(r.results.at(-1).claimed,2);
+  assert.equal(r.results.at(-1).saved,0);
+  assert.equal(w.money,900000);
+  assert.equal(g.rooms.b.bombsToday,0);
+  tick(g,START+240*M);chat(g,'!스톱');tick(g,g.at+2*M);
+  assert.equal(r.balls,12);assert.equal(w.money,810000);
+  assert.equal(r.results.at(-1).claimed,0);
+});
+test('세 번째 고가 터지면 쌓은 두 개 전부 소멸, 방 구슬 10→9, 방 전체 20% 차감',()=>{
+  const g=setup();live(g,'a');
+  const r=g.rooms.a;r.balls=10;r.bombsToday=4;
+  chat(g,'!아이템');chat(g,'!아이템',mid,'a','away');
+  r.people.u.money=1000000;r.people.away.money=500000;
+  for(let i=1;i<=3;i++){
+    tick(g,START+i*30*M);
+    assert.equal(current(g,'a').risk,50);
+    chat(g,'!고');advance(g,g.at+2*M,i===3?()=>.499999:mid);
+  }
+  assert.equal(r.savedBalls,0);assert.equal(r.balls,9);
+  assert.equal(r.results.at(-1).lost,2);
+  assert.equal(r.people.u.money,800000);
+  assert.equal(r.people.away.money,400000);
+  tick(g,START+120*M);chat(g,'!스톱');tick(g,g.at+2*M);
+  assert.equal(r.balls,9);assert.equal(r.results.at(-1).claimed,0);
+});
+test('받은 폭탄도 오늘 다섯 번째면 50%, 다음 방으로는 원래 15→25% 순서가 이어짐',()=>{
+  const g=setup();live(g,'a');g.rooms.a.bombsToday=4;
+  drop(g,'a',0,15);
+  assert.equal(current(g,'a').risk,50);
+  chat(g,'!고');tick(g,g.at+2*M+1000);
+  assert.equal(g.rooms.a.savedBalls,1);
+  assert.equal(g.bombs[0].risk,25);
+  live(g,'a',g.at);live(g,'b');tick(g,g.at+30*M);
+  assert.equal(current(g,'b').risk,25);
+  assert.equal(current(g,'b').round,1);
+  assert.equal(current(g,'b').saved,0);
+});
+test('투표 중 자정과 앱 재접속에도 판정은 한 번, 다음 날 1회부터 다시 계산',()=>{
+  const g=setup();tick(g,START+DAY-M);live(g,'a');
+  const r=g.rooms.a;r.bombsToday=4;drop(g);
+  chat(g,'!고');tick(g,START+DAY);live(g,'a');
+  assert.equal(current(g,'a').round,5);
+  tick(g,START+DAY+M);
+  assert.equal(r.savedBalls,1);
+  assert.equal(g.bombs[0].risk,15);
+  tick(g,START+DAY+29*M);
+  assert.equal(current(g,'a').round,1);
+  assert.equal(current(g,'a').risk,35);
+  chat(g,'!스톱');tick(g,g.at+2*M);
+  assert.equal(r.balls,1);assert.equal(r.savedBalls,0);
+});
 test('보정 70%에서 폭발하면 즉시 구슬 차감, 다음 새 폭탄 10%',()=>{
   const g=setup();live(g,'a');g.rooms.a.freshWins=3;
   tick(g,START+30*M);chat(g,'!고');advance(g,g.at+2*M,()=>.69999);
@@ -98,7 +167,8 @@ test('같은 폭탄이 넘어갈 때 두 번째는 15%, 다음은 10%포인트�
   const g=setup();
   g.rooms.a.freshWins=3;g.rooms.b.freshWins=2;
   let id='a';
-  for(const risk of [70,15,25,35,45,55,65,70,70]){
+  for(const [i,risk] of [70,15,25,35,45,55,65,70,70].entries()){
+    if(i===8)tick(g,START+DAY);
     live(g,id);
     advance(g,g.at+g.rooms[id].bombLeft,high);
     const v=current(g,id);
