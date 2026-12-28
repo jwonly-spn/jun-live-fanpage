@@ -163,13 +163,32 @@ function wishBook() {
     row, h('div', { class: 's3-wish-options' }, open, jump), invite);
   function paint(direction = 0) {
     const n = wishes.length;
-    track.replaceChildren(...Array.from({ length: Math.min(n, 3) }, (_, i) => {
-      const index = (current - i + n) % n;
-      return card(wishes[index], index);
+    const animate = direction && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const old = new Map();
+    if (animate) {
+      for (const item of track.children) {
+        old.set(item.dataset.index, getComputedStyle(item).transform);
+      }
+    }
+    // 가운데 소원부터 읽고, 남은 글이 하나뿐이면 한쪽에만 보여요.
+    const spots = n > 2 ? [0, -1, 1] : n === 2 ? [0, 1] : [0];
+    track.replaceChildren(...spots.map(spot => {
+      const index = (current - spot + n) % n;
+      const item = card(wishes[index], index);
+      item.dataset.index = index;
+      item.dataset.spot = spot;
+      if (spot) item.setAttribute('aria-hidden', 'true');
+      return item;
     }));
-    if (direction && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      track.animate([{ transform: 'translateX(' + direction * 20 + 'px)', opacity: .7 },
-        { transform: 'none', opacity: 1 }], { duration: 210, easing: 'ease-out' });
+    if (!animate) return;
+    for (const item of track.children) {
+      const initial = old.get(item.dataset.index);
+      const spot = Number(item.dataset.spot);
+      // 맨 끝에서 반대편으로 돌아오는 카드는 가운데를 가로지르지 않아요.
+      const enter = !initial || (spot === direction && n > 2);
+      item.animate(enter ? [{ opacity: 0 }, { opacity: 1 }] :
+        [{ transform: initial }, { transform: getComputedStyle(item).transform }],
+        { duration: 300, easing: 'cubic-bezier(.22,.72,.32,1)' });
     }
   }
   function move(direction) {
@@ -187,15 +206,18 @@ function wishBook() {
   let start;
   track.addEventListener('pointerdown', e => {
     if (!e.isPrimary || e.button !== 0 || wishes.length < 2) return;
-    start = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    const spot = Number(e.target.closest('[data-spot]')?.dataset.spot);
+    start = { id: e.pointerId, x: e.clientX, y: e.clientY, spot };
     track.setPointerCapture(e.pointerId);
   });
   track.addEventListener('lostpointercapture', () => { start = null; });
   track.addEventListener('pointerup', e => {
     if (start?.id !== e.pointerId) return;
+    const { spot } = start;
     const dx = e.clientX - start.x, dy = e.clientY - start.y;
     start = null;
     if (Math.abs(dx) > Math.max(32, Math.abs(dy) * 1.3)) move(dx < 0 ? 1 : -1);
+    else if (spot && Math.hypot(dx, dy) < 10) move(spot);
   });
   function update(board, ended) {
     invite.hidden = ended;
