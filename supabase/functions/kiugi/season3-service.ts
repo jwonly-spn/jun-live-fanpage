@@ -7,6 +7,7 @@ import {
   DAY,
   day,
   END,
+  findsOf,
   fresh,
   type Game,
   NeedPeople,
@@ -161,7 +162,7 @@ async function roomOf(store: Store, device: string) {
   };
 }
 // DJ 화면의 청취자별 가진 것. 자기 방 것만 읽고 아무것도 저장하지 않는다(접속·폭탄도 그대로).
-// 답은 물은 차례 그대로 [일반 복주머니, 황금 복주머니, 세뱃돈], 기록이 없으면 null.
+// 답은 물은 차례 그대로 [일반 복주머니, 황금 복주머니, 세뱃돈, 모은 드래곤볼], 기록이 없으면 null.
 const PEOPLE_MAX = 150;
 async function wallets(
   store: Store,
@@ -191,7 +192,12 @@ async function wallets(
         money: row.money,
       };
       settle(w, now);
-      return [w.bags, w.gold.length, w.money];
+      return [
+        w.bags,
+        w.gold.length,
+        w.money,
+        findsOf(read.room!.state.play, row.user_id),
+      ];
     })),
   };
 }

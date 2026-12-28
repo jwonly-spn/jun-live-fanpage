@@ -35,6 +35,8 @@ type Room = {
   bombsToday: number;
   savedBalls: number;
   excluded: boolean;
+  // 청취자가 황금 복주머니에서 찾은 드래곤볼 수(보여 주기만 한다. 방 구슬이 폭탄으로 줄어도 그대로다). 열쇠는 finder().
+  finds?: Record<string, number>;
   notices: string[];
   results: {
     id: number;
@@ -98,6 +100,10 @@ const pick = (rows: number[][], rand: Random) => {
   const x = rand() * 1000;
   return rows.find(([cut]) => x < cut)![1];
 };
+// 방 상태에 함께 저장하는 수라서 계정 값(64자)의 앞 16자만 열쇠로 쓴다.
+const finder = (user: string) => user.slice(0, 16);
+export const findsOf = (r: Pick<Room, "finds"> | undefined, user: string) =>
+  r?.finds?.[finder(user)] ?? 0;
 export function settle(w: Wallet, at: number) {
   while (w.day < day(at)) {
     w.bags -= draft.loss(w.bags / 10);
@@ -204,7 +210,7 @@ export function play(g: Game, id: string, c: Chat, rand: Random): Answer {
       text:
         `일반 복주머니 ${w.bags}개 · 황금 복주머니 ${w.gold.length}개\n세뱃돈 ${
           fmt(w.money)
-        }원`,
+        }원\n내가 모은 드래곤볼 ${fmt(findsOf(r, user))}개`,
     };
   }
   if (cmd === "세배") {
@@ -283,6 +289,7 @@ export function play(g: Game, id: string, c: Chat, rand: Random): Answer {
       r.balls++;
     }
   }
+  if (found) (r.finds ??= {})[finder(user)] = findsOf(r, user) + found;
   return {
     text: found
       ? `드래곤볼 ${found}개 발견! 우리 방은 총 ${r.balls}개예요.`
