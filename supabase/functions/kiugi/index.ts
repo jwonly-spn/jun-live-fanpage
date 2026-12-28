@@ -28,6 +28,10 @@ let saltPromise: Promise<string> | null = null;
 const chunks = <T>(list: T[], n: number) => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, i * n + n));
 
 const store = {
+  s3Read: (receipt: string | null) => q(db.rpc('kg_s3_read', { p_receipt: receipt })),
+  s3Write: (version: number, receipt: string | null, state: unknown, board: unknown) =>
+    q(db.rpc('kg_s3_write', { p_version: version, p_receipt: receipt, p_state: state, p_board: board })),
+  s3Board: async () => (await q(db.from('kg_s3').select('board').eq('singleton', true).single())).board,
   ipSalt: () => (saltPromise ||= (async () => {
     const r = await q(db.from('junlive_secrets').select('value').eq('key', 'ip_salt').maybeSingle());
     if (!r?.value) throw v.fail(503, '잠시 문제가 생겼어요.');

@@ -55,6 +55,7 @@ async function request(path, query, { timeout = 20000, fetchImpl = (u, o) => fet
 }
 
 export const kiugiApi = {
+  season3: () => request('season3', {}, { timeout: 8000 }),
   // → {results:[{slug, djName, id, lead, monsters:[{sp, stage, lv}]}], exact, more}
   search: (q) => request('search', { q }),
   // → {id, lead, monsters, season, dj:{slug, name}}

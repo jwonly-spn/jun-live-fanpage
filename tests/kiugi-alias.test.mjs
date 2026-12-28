@@ -155,7 +155,9 @@ test('빠진 자리 막기: 페이지·보스전 판은 게임 기기 · 승인�
   assert.match(handler, /store\.fight\(gameDevice, key\.liveKey, key\.k\)/);
   // handler: 한도·요청 번호는 서명한 기기, 게임 기기는 요청 번호 뒤에(upload · fightWrite 마다 한 번)
   assert.match(handler, /limit\(`kg:u:\$\{device\}`/); assert.match(handler, /limit\(`kg:fw:\$\{device\}`/);
-  assert.equal(handler.match(/store\.nonce\('kg:' \+ device \+ ':' \+ b\.nonce/g)?.length, 2);
+  // 시즌3도 두 앱이 각각 서명하고 같은 회원에게 연결한다.
+  assert.match(handler, /limit\(`kg:s3:\$\{device\}`/);
+  assert.equal(handler.match(/store\.nonce\('kg:' \+ device \+ ':' \+ b\.nonce/g)?.length, 3);
   for (const fn of ['async function upload(', 'async function fightWrite(']) {
     const at = handler.indexOf(fn), end = handler.indexOf('\n  }\n', at), body = handler.slice(at, end);
     const n = body.indexOf("store.nonce('kg:' + device"), g = body.indexOf('await gameOf(device)');

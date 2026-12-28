@@ -1,6 +1,7 @@
 // 화면 공통 조각: 사이트 이름, 맨 위(공지 · 비공식 한 줄 · 머리줄), 바닥글, 칸 제목, 사이트 안 링크, 불러오기 표시, 오류 상자, 공유.
 // 모습(2026-11-15 시즌 2 "몬스터 영토전"): 오래된 지도 종이 같은 바탕 · 먹색 글 · 붉은 밤색 강조 하나. 지도는 밝은·어두운 화면 모두 같은 종이 색.
 // 모양은 styles.css. style 속성은 쓰지 않는다(보안 규칙).
+import { siteNow } from '../lib/clock.js';
 import { h, icon, toast, copyText, lines } from '../lib/dom.js';
 
 // 사이트 이름(2026-10-08 사용자: "스푼 DJ 키우기" + 맨 위·아래에 비공식 표시)
@@ -73,7 +74,7 @@ export function nightTop(app) {
           ilink(home, { class: 'fp-nav', 'aria-label': '지도', 'aria-current': route === 'home' ? 'page' : null }, icon('map', { size: 19 }), h('span', null, '지도')),
           ilink(app.link({ name: 'boss' }), { class: 'fp-nav', 'aria-label': '지금 보스전', 'aria-current': route === 'boss' ? 'page' : null }, icon('swords', { size: 19 }), h('span', null, '보스전')),
           ilink(app.link({ name: 'dex' }), { class: 'fp-nav', 'aria-label': '몬스터 도감', 'aria-current': route === 'dex' ? 'page' : null }, icon('book', { size: 19 }), h('span', null, '몬스터 도감')),
-          ilink(app.link({ name: 'season3' }), { class: 'fp-nav fp-season3', 'aria-current': route === 'season3' ? 'page' : null }, '시즌3 예고')))),
+          ilink(app.link({ name: 'season3' }), { class: 'fp-nav fp-season3', 'aria-current': route === 'season3' ? 'page' : null }, siteNow() >= Date.parse('2027-01-01T00:00:00+09:00') ? '시즌3 현황' : '시즌3 예고')))),
   ];
 }
 

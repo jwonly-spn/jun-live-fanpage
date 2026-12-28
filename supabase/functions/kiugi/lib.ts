@@ -14,7 +14,7 @@ export const fail = (status: number, message: string, extra?: Record<string, unk
 export const PREFIX = 'JUN-LIVE-KIUGI/1';
 // 서명한 요청의 action: upload(키우기 페이지) · 보스전 보기(함수 v4, 2026-11-18 — 아래 "보스전 보기")
 export const FIGHT_ACTIONS = ['fight-appear', 'fight-join', 'fight', 'fight-land', 'fight-drop'];
-export const ACTIONS = ['upload', ...FIGHT_ACTIONS];
+export const ACTIONS = ['upload', 'season3', ...FIGHT_ACTIONS];
 // 올리기 판(2026-11-15 시즌 2): v3 = 시즌 2 몬스터(아이디·대표·몬스터 종류·단계·레벨만 — 닉네임 없음) · v2 = 시즌 1 옷(2026-12-01 0시(한국)부터 받지 않음)
 export const PAYLOAD_VERSION = 3, V2 = 2;
 export const S2_START = Date.parse('2026-12-01T00:00:00+09:00');
@@ -543,7 +543,7 @@ export function fightScript(value: unknown) {
 
 // ---- 서명 ----
 const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
-export const sha256hex = async (s: string | Uint8Array) => hex(await crypto.subtle.digest('SHA-256', typeof s === 'string' ? enc.encode(s) : s));
+export const sha256hex = async (s: string | Uint8Array) => hex(await crypto.subtle.digest('SHA-256', typeof s === 'string' ? enc.encode(s) : new Uint8Array(s)));
 export const decode64url = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 export const bytes = (s: string) => enc.encode(s).length;
 export async function signedMessage(b: Record<string, any>) {

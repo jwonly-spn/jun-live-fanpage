@@ -6,6 +6,8 @@
 //  page·find·home·heart 는 시즌 1 사이트가 쓰던 길 — 그대로 두지만 시즌 2 사이트는 부르지 않는다(API.md "시즌 2").
 //  함수 v4(2026-11-18 보스전 보기): POST app 의 action fight-appear·fight-join·fight·fight-land·fight-drop(먼치킨이 서명) · GET fights(?slug= 그 DJ 것만) · GET fights/<id>(API.md "보스전 보기")
 import * as v from './lib.ts';
+import { season3 } from './season3-service.ts';
+import { START } from './season3.ts';
 
 // 사이트 주소(올리기 답의 url). 2026-10-20 ~ 11-08 은 임시로 http 였다(GitHub Pages 인증서가 "new" 에서 멈춤).
 //  2026-11-08 키우기.com 을 Cloudflare 로 옮겨 https 가 열렸고(항상 HTTPS — http 는 https 로, 키우기.com 은 www 로 넘어간다) 2026-11-09 https 로 되돌림.
@@ -206,7 +208,10 @@ export function createHandler(store: Record<string, any>, opts: Record<string, a
     const needSlugs = [...new Set(candidates.filter((r) => !hotOf(r.slug, r.pid)).map((r) => r.slug as string))].slice(0, 40);
     const [peopleLists, recentHearts] = await Promise.all([
       Promise.all(needSlugs.map(async (slug) => [slug, ((await store.people(slug))?.people || []) as Person[]] as const)),
-      heartsFor(recentRaw.map((x: any) => bySlug.get(x.slug)!))
+      heartsFor(recentRaw.map((x: any) => {
+        const {slug, season} = bySlug.get(x.slug)!;
+        return {slug, season};
+      }))
     ]);
     const peopleOf = new Map<string, Person[]>(peopleLists);
     const popular: Record<string, unknown>[] = [];
@@ -303,6 +308,12 @@ export function createHandler(store: Record<string, any>, opts: Record<string, a
     const dev = await store.device(device);
     if (dev?.review) throw v.fail(403, '심사용 먼치킨은 키우기 페이지를 올리지 않아요.');
     if (dev?.state !== 'approved') throw v.fail(403, '먼치킨 사용 승인을 먼저 받아 주세요.');
+    if (b.action === 'season3') {
+      if (text.length > 4096) throw v.fail(413, '시즌3 요청이 너무 커요.');
+      await limit(`kg:s3:${device}`, 60, 600, '잠시 뒤에 다시 참여해 주세요.');
+      if (!await store.nonce('kg:' + device + ':' + b.nonce, at + v.NONCE_MS)) throw v.fail(409, '이미 처리한 요청이에요.');
+      return json(await season3(store, device, b.payload, at, opts.seasonRandom ?? Math.random));
+    }
     return b.action === 'upload' ? await upload(b, device, at) : await fightWrite(b, device, at);
   }
 
@@ -487,6 +498,10 @@ export function createHandler(store: Record<string, any>, opts: Record<string, a
       const route = url.pathname.replace(/^\/(functions\/v1\/)?kiugi\/?/, '').replace(/\/$/, '');
       if (req.method === 'GET') {
         if (route === 'health') return json({ service: 'jun-live-kiugi', v: v.PAYLOAD_VERSION, s2: true, v2Until: Number.isFinite(v2Until) ? new Date(v2Until).toISOString() : null, hearts: true, pets: true, motions: true, exp: true, snaps: typeof store.putSnap === 'function' });
+        if (route === 'season3' && now() >= START) {
+          await limitBy(req, 's3:view', 120, '잠시 뒤에 다시 확인해 주세요.');
+          return json(await store.s3Board(), 200, 'public, max-age=3');
+        }
         if (route === 'fights') return await fights(url, req);
         if (route.startsWith('fights/')) return await fight(route.slice('fights/'.length), req);
         if (route === 'page') return await page(url, req);
