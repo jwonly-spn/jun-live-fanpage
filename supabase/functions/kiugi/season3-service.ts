@@ -1,17 +1,19 @@
+// 시즌3 한 요청 = 방 하나를 읽고(open) 진행한 뒤 바뀐 줄만 저장(close). 규칙은 season3.ts 에만 있다.
 import * as v from "./lib.ts";
 import {
   advance,
   COMMAND,
   current,
   DAY,
-  draw,
+  day,
   END,
   fresh,
   type Game,
+  NeedPeople,
+  pickRoom,
   play,
   presence,
   register,
-  standings,
   START,
 } from "./season3.ts";
 
@@ -72,106 +74,344 @@ export async function season3(
   const delivery = p.delivery
     ? await v.sha256hex([id, device, receipt, p.delivery].join(":"))
     : null;
+  let full = false;
   for (let attempt = 0; attempt < 8; attempt++) {
-    const { version, state, duplicate } = await store.s3Read(receipt);
-    if (duplicate && !delivery) return { duplicate: true };
-    if (delivery) {
-      const cached = (duplicate ? (await store.s3Read(null)).state : state)
-        ?.deliveries?.[delivery];
-      if (cached?.until > at) return cached.result;
-    }
-    if (duplicate) return { duplicate: true };
-    const g: Game = state ?? fresh();
-    // 첫 참가 이전의 빈 날짜에는 폭탄을 쌓지 않는다.
-    if (!state) {
-      g.at = at;
-    }
-    if (!g.rooms[id] && !join) {
+    const read: Read = await store.s3Read(receipt, id, user, full);
+    const cached = delivery && read.room?.state.deliveries?.[delivery];
+    if (cached && cached.until > at) return cached.result;
+    if (read.duplicate) return { duplicate: true };
+    if (!read.room && !join) {
       if (pulse) return { joined: false };
-      const saved = await store.s3Write(version, receipt, state, standings(g));
-      if (saved === "retry") continue;
+      const saved = await store.s3Write({ receipt });
       if (saved === "duplicate") return { duplicate: true };
-      if (saved !== "ok") break;
+      if (saved !== "ok") continue;
       return {
         joined: false,
         answer: { text: "DJ가 !시즌3참가로 먼저 참가해 주세요." },
       };
     }
-    advance(g, Math.max(at, g.at), rand);
-    if (join && !g.rooms[id]) {
-      if (g.at >= END) throw v.fail(409, "시즌3 참여가 끝났어요.");
-      if (
-        Object.values(g.rooms).some((r) =>
-          r.name.toLowerCase() === p.name!.toLowerCase()
-        )
-      ) throw v.fail(409, "이미 참가한 이름이에요. 다른 이름을 골라 주세요.");
-      register(g, id, p.name!);
-    }
-    presence(g, id, g.at + 30000, rand);
-    const answer = pulse ? null : join
-      ? {
-        text: `${
-          g.rooms[id].name
-        } 방은 시즌3에 참가 중이에요. !세배로 시작해 보세요.`,
+    const g = open(read, id, at, full);
+    try {
+      if (join && !g.rooms[id]) {
+        if (g.at >= END) throw v.fail(409, "시즌3 참여가 끝났어요.");
+        if (
+          read.rooms.some((r) => r.name.toLowerCase() === p.name!.toLowerCase())
+        ) throw taken();
+        register(g, id, p.name!);
       }
-      : play(
-        g,
-        id,
-        { user, text: p.text!, dj: p.dj!, nickname: p.nickname },
-        rand,
+      advance(g, Math.max(at, g.at), rand);
+      presence(g, id, g.at + 30000, rand);
+      const answer = pulse ? null : join
+        ? {
+          text: `${
+            g.rooms[id].name
+          } 방은 시즌3에 참가 중이에요. !세배로 시작해 보세요.`,
+        }
+        : play(
+          g,
+          id,
+          { user, text: p.text!, dj: p.dj!, nickname: p.nickname },
+          rand,
+        );
+      const r = g.rooms[id], vote = current(g, id);
+      const result = {
+        joined: true,
+        answer,
+        notices: r.notices.splice(0),
+        vote,
+        results: r.results.splice(0),
+        balls: r.balls,
+        saved: r.savedBalls,
+        bombs: r.bombDay === day(g.at) ? r.bombsToday : 0,
+        left: r.bombLeft,
+        at: g.at,
+        // 다음에 물을 때까지. 투표가 없으면 다음 폭탄 시각에 맞춘다(접속은 30초까지 인정).
+        wait: vote ? 1000 : Math.max(1000, Math.min(10000, r.bombLeft)),
+      };
+      const deliveries = { ...read.room?.state.deliveries };
+      for (const [key, row] of Object.entries(deliveries)) {
+        if ((row as { until: number }).until <= g.at) delete deliveries[key];
+      }
+      if (
+        delivery && (!pulse || result.notices.length || result.results.length)
+      ) deliveries[delivery] = { until: g.at + 45000, result };
+      const saved = await store.s3Write(
+        close(read, g, id, full, { receipt, user, deliveries }),
       );
-    const result = {
-      joined: true,
-      answer,
-      notices: g.rooms[id].notices.splice(0),
-      vote: current(g, id),
-      results: g.rooms[id].results.splice(0),
-      balls: g.rooms[id].balls,
-      at: g.at,
-      final: standings(g).final,
-    };
-    if (g.deliveries) {
-      for (
-        const [key, row] of Object.entries(g.deliveries)
-      ) if (row.until <= g.at) delete g.deliveries[key];
+      if (saved === "duplicate") return { duplicate: true };
+      if (saved === "name") throw taken();
+      if (saved === "ok") return result;
+      if (saved !== "retry") break;
+    } catch (e) {
+      if (!(e instanceof NeedPeople) || full) throw e;
+      full = true;
     }
-    if (
-      delivery && (!pulse || result.notices.length || result.results.length)
-    ) {
-      (g.deliveries ??= {})[delivery] = { until: g.at + 45000, result };
-    }
-    const saved = await store.s3Write(version, receipt, g, standings(g));
-    if (saved === "duplicate") return { duplicate: true };
-    if (saved === "ok") return result;
-    if (saved !== "retry") break;
   }
   throw v.fail(503, "시즌3 기록이 밀렸어요. 잠시 뒤에 다시 확인해 주세요.");
 }
+const taken = () =>
+  v.fail(409, "이미 참가한 이름이에요. 다른 이름을 골라 주세요.");
 
-// 공개 POST에서는 부르지 않는다. 방송이 없는 마감일에도 마지막 투표까지 반영한다.
-// 일정 작업은 tick만 사용하고, 추첨은 운영자의 직접 요청이 있을 때만 한다.
-export async function operate(
-  store: Store,
-  at: number,
-  action: "tick" | "draw",
-  rand: () => number,
-) {
-  for (let n = 0; n < 8; n++) {
-    const { version, state } = await store.s3Read(null);
-    if (!state || at < START) return null;
-    const g: Game = state;
-    advance(g, Math.max(g.at, at), rand);
-    const winner = action === "draw" ? draw(g, rand) : g.winner;
-    const board = standings(g);
-    if (await store.s3Write(version, null, g, board) === "ok") {
-      return {
-        board,
-        winner,
-        issued: g.serial,
-        active: g.bombs.length,
-        waiting: g.bombs.filter((b) => !b.vote).length,
+type Read = {
+  duplicate: boolean;
+  room: Record<string, any> | null;
+  rooms: {
+    id: string;
+    name: string;
+    balls: number;
+    until: number;
+    excluded: boolean;
+  }[];
+  wallets: Record<string, any>[];
+  user: Record<string, any> | null;
+  bombs: Record<string, any>[];
+  notices: { id: number; text: string }[];
+};
+// 읽은 줄들로 게임 한 판을 만든다. 진행하는 방은 id 하나뿐이고 나머지는 이름·수량·접속만 채운다.
+function open(read: Read, id: string, at: number, full: boolean): Game {
+  const g: Game = { ...fresh(), at: read.room?.at ?? at, only: id };
+  g.partial = !full;
+  g.serial = Date.now() * 1000 +
+    crypto.getRandomValues(new Uint16Array(1))[0] % 1000;
+  const blank = {
+    people: {},
+    bombLeft: 0,
+    freshWins: 0,
+    bombDay: 0,
+    bombsToday: 0,
+    savedBalls: 0,
+  };
+  for (const r of read.rooms) {
+    if (r.id !== id) {
+      g.rooms[r.id] = {
+        ...blank,
+        name: r.name,
+        balls: r.balls,
+        until: r.until,
+        excluded: r.excluded,
+        notices: [],
+        results: [],
       };
     }
   }
-  throw v.fail(503, "시즌3 현황을 갱신하지 못했어요.");
+  if (read.room) {
+    const { name, balls, until, excluded, state } = read.room;
+    g.rooms[id] = {
+      ...structuredClone(state.play),
+      name,
+      balls,
+      until,
+      excluded,
+      people: Object.fromEntries(
+        read.wallets.map((
+          w,
+        ) => [w.user_id, {
+          day: w.day,
+          bags: w.bags,
+          gold: [...w.gold],
+          money: w.money,
+        }]),
+      ),
+      notices: read.notices.map((n) => n.text),
+    };
+  }
+  g.bombs = read.bombs.map((b) => ({
+    id: b.id,
+    room: b.room ?? "",
+    ...(b.from_room ? { from: b.from_room } : {}),
+    risk: b.risk,
+    first: b.first,
+    arrived: b.arrived,
+    ...(b.vote
+      ? {
+        vote: {
+          ...structuredClone(b.vote),
+          basis: b.room === id ? { ...read.room?.basis } : {},
+        },
+      }
+      : {}),
+  }));
+  if (read.user) {
+    if (read.user.bow) g.bows[read.user.user_id] = { ...read.user.bow };
+    if (read.user.wished) g.wished = { [read.user.user_id]: true };
+  }
+  return g;
+}
+// 바뀐 줄만 골라 저장할 묶음을 만든다. 다른 방의 줄은 폭탄과 알림 말고는 건드리지 않는다.
+function close(
+  read: Read,
+  g: Game,
+  id: string,
+  full: boolean,
+  { receipt = null, user = "", deliveries = {} }: {
+    receipt?: string | null;
+    user?: string;
+    deliveries?: Record<string, unknown>;
+  },
+) {
+  const { name, balls, until, excluded, people, notices, ...rest } =
+    g.rooms[id];
+  const row = (b: Game["bombs"][number]) => ({
+    id: b.id,
+    room: b.room || null,
+    from: b.from ?? null,
+    risk: b.risk,
+    first: b.first,
+    arrived: b.arrived,
+    vote: b.vote
+      ? {
+        round: b.vote.round,
+        risk: b.vote.risk,
+        end: b.vote.end,
+        votes: b.vote.votes,
+        tie: b.vote.tie,
+      }
+      : null,
+  });
+  const before = new Map(
+    open(read, id, g.at, full).bombs.map((b) => [b.id, JSON.stringify(row(b))]),
+  );
+  const alive = new Set(g.bombs.map((b) => b.id));
+  const old = new Map(read.wallets.map((w) => [w.user_id, w]));
+  const voting = g.bombs.find((b) => b.room === id && b.vote);
+  const bow = user ? g.bows[user] ?? null : null,
+    wished = !!(user && g.wished?.[user]);
+  const news: { room: string; text: string }[] = [];
+  for (const [room, r] of Object.entries(g.rooms)) {
+    if (room !== id) for (const text of r.notices) news.push({ room, text });
+  }
+  // 방송이 꺼진 방에 남길 자기 알림은 다음 접속 때 지워지므로 저장하지 않는다.
+  void notices;
+  return {
+    receipt,
+    room: {
+      id,
+      version: read.room?.version ?? 0,
+      name,
+      balls,
+      at: g.at,
+      until,
+      excluded,
+      state: { play: rest, savedBalls: rest.savedBalls, deliveries },
+      ...(full ? { basis: voting?.vote?.basis ?? null } : {}),
+    },
+    user: user !== "" &&
+        (wished !== !!read.user?.wished ||
+          JSON.stringify(bow) !== JSON.stringify(read.user?.bow ?? null))
+      ? { id: user, version: read.user?.version ?? 0, bow, wished }
+      : null,
+    wallets: Object.entries(people).filter(([key, w]) => {
+      const o = old.get(key);
+      return !o || o.day !== w.day || o.bags !== w.bags ||
+        o.money !== w.money || JSON.stringify(o.gold) !== JSON.stringify(w.gold);
+    }).map(([key, w]) => ({ id: key, ...w })),
+    bombs: g.bombs.map(row).filter((b) =>
+      before.get(b.id) !== JSON.stringify(b)
+    ),
+    gone: read.bombs.map((b) => b.id).filter((key) => !alive.has(key)),
+    seen: read.notices.map((n) => n.id),
+    news,
+    wishes: g.wishes ?? [],
+  };
+}
+
+// 방송이 꺼진 방의 마지막 투표·이동·24시간 재배정을 대신 진행한다.
+// 결과는 정해진 시각 기준으로 계산하므로 조금 늦게 불려도 같다. 홈페이지 보기와 방송 확인이 부른다.
+export async function tick(
+  store: Store,
+  at: number,
+  rand: () => number,
+  force = false,
+) {
+  if (at < START || !force && !await store.s3Claim(at)) return;
+  for (let round = 0; round < 6; round++) {
+    const due: string[] = await store.s3Due(at, END);
+    if (!due.length) return;
+    for (const id of due.slice(0, 40)) {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const read: Read = await store.s3Read(null, id, "", true);
+        if (!read.room) break;
+        const g = open(read, id, at, true);
+        advance(g, Math.max(at, g.at), rand);
+        const kept = g.rooms[id].until > g.at;
+        const all = close(read, g, id, true, {
+          deliveries: read.room.state.deliveries,
+        });
+        // 방송 중인 방이면 아직 보여 주지 않은 알림을 남겨 둔다.
+        if (kept) {
+          all.seen = [];
+          all.news.push(
+            ...g.rooms[id].notices.slice(read.notices.length).map((text) => ({
+              room: id,
+              text,
+            })),
+          );
+        } else all.room.state.play.results = [];
+        if (await store.s3Write(all) !== "retry") break;
+      }
+    }
+  }
+}
+
+// 운영자 화면(관리자 키 확인은 handler). 미리보기는 저장하지 않는다. 추첨은 최종 순위에서 한 번뿐이다.
+export async function admin(
+  store: Store,
+  b: Record<string, any>,
+  at: number,
+  rand: () => number,
+) {
+  if (at < START) {
+    throw v.fail(409, "시즌3은 2027년 1월 1일에 시작해요.");
+  }
+  await tick(store, at, rand, true);
+  const view = async () => {
+    const [board, all] = await Promise.all([
+      store.s3Board(at, END),
+      store.s3Admin(),
+    ]);
+    return { ...all, final: board.final, at };
+  };
+  if (b.action === "view") return await view();
+  if (b.action === "adjust") {
+    const note = typeof b.note === "string" ? b.note.trim() : "";
+    if (
+      typeof b.room !== "string" || !/^[0-9a-f]{64}$/.test(b.room) ||
+      ![b.before, b.after].every((n) =>
+        Number.isSafeInteger(n) && Math.abs(n) <= 100000
+      ) || b.before === b.after || !note || note.length > 100
+    ) throw v.fail(400, "방과 새 구슬 수, 고치는 까닭을 확인해 주세요.");
+    const saved = await store.s3SetBalls(b.room, b.before, b.after, note, at);
+    if (saved === "drawn") {
+      throw v.fail(409, "추첨이 끝나서 구슬 수를 고칠 수 없어요.");
+    }
+    if (saved !== "ok") {
+      throw v.fail(409, "그사이 구슬 수가 바뀌었어요. 다시 확인해 주세요.");
+    }
+    return await view();
+  }
+  if (b.action === "preview") {
+    const board = await store.s3Board(at, END);
+    return {
+      preview: true,
+      final: board.final,
+      rooms: board.rooms,
+      winner: pickRoom(board.rooms, rand),
+    };
+  }
+  if (b.action === "draw") {
+    const board = await store.s3Board(at, END);
+    const { winner: done } = await store.s3Admin();
+    if (done) throw v.fail(409, `이미 추첨했어요. 우승은 ${done} 방이에요.`);
+    if (!board.final) {
+      throw v.fail(409, "마지막 폭탄 판정이 끝난 뒤에 추첨할 수 있어요.");
+    }
+    const winner = pickRoom(board.rooms, rand);
+    if (!winner) throw v.fail(409, "구슬이 1개 이상인 방이 없어요.");
+    const saved = await store.s3Draw(winner, board.rooms, at, END);
+    if (saved !== "ok") {
+      throw v.fail(409, "현황이 바뀌었어요. 다시 확인해 주세요.");
+    }
+    return { preview: false, final: true, rooms: board.rooms, winner };
+  }
+  throw v.fail(400, "모르는 요청이에요.");
 }

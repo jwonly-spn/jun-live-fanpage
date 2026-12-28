@@ -6,6 +6,8 @@
 export const API_KEY = 'sb_publishable_45cIqG4dGLSlev-rmNiVDg_uG8szVzD';
 export const KIUGI_BASE = 'https://aksegkhhugqvvaidgvro.supabase.co/functions/v1/kiugi/';
 // 지도 파일(index.html·404.html 이 처음부터 미리 받는다 — 같은 주소여야 그 답을 그대로 쓴다)
+import { siteNow } from './lib/clock.js';
+export const S3_URL = 'https://aksegkhhugqvvaidgvro.supabase.co/storage/v1/object/public/kg-snap/season3.json';
 export const MAP_URL = 'https://aksegkhhugqvvaidgvro.supabase.co/storage/v1/object/public/tr-snap/map.json';
 // 지도를 다시 읽는 간격: 3분(서버는 바뀌면 15초씩 모아 올린다). 화면이 숨어 있으면 쉬고, 다시 보이면 1분 넘었을 때 바로 읽는다.
 export const MAP_POLL_MS = 3 * 60e3, MAP_WAKE_MS = 60e3, DEMO_POLL_MS = 20e3;
@@ -55,7 +57,17 @@ async function request(path, query, { timeout = 20000, fetchImpl = (u, o) => fet
 }
 
 export const kiugiApi = {
-  season3: () => request('season3', {}, { timeout: 8000 }),
+  // 시즌3 현황: 미리 만든 파일을 먼저 읽고, 1분 넘게 안 바뀐 파일이면 서버에 묻는다(그때 서버가 밀린 마감도 진행한다).
+  season3: async ({ fetchImpl = (u, o) => fetch(u, o), now = siteNow() } = {}) => {
+    if (!isDemo()) {
+      try {
+        const r = await fetchImpl(S3_URL, { signal: AbortSignal.timeout(5000) });
+        const board = r.ok ? await r.json() : null;
+        if (board && (board.final || now - board.snapAt < 60e3)) return board;
+      } catch { /* 서버에 묻기 */ }
+    }
+    return request('season3', {}, { timeout: 8000, fetchImpl });
+  },
   // → {results:[{slug, djName, id, lead, monsters:[{sp, stage, lv}]}], exact, more}
   search: (q) => request('search', { q }),
   // → {id, lead, monsters, season, dj:{slug, name}}

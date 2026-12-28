@@ -72,8 +72,17 @@ export type Game = {
   bombs: Bomb[];
   serial: number;
   winner?: string;
-  deliveries?: Record<string, { until: number; result: unknown }>;
+  // 서버는 한 번에 방 하나만 진행한다(다른 방은 이름·수량·접속 시각만 안다). 없으면 모든 방을 함께 진행한다.
+  only?: string;
+  // 그 방 지갑을 다 읽지 않았다는 표시. 투표를 열거나 피해를 계산할 때 NeedPeople 을 던진다.
+  partial?: boolean;
 };
+export class NeedPeople extends Error {}
+const needPeople = (g: Game) => {
+  if (g.partial) throw new NeedPeople();
+};
+const mine = (g: Game, b: Bomb) =>
+  g.only === undefined || (b.room || b.from) === g.only;
 export function fresh(): Game {
   return {
     at: START,
@@ -83,7 +92,7 @@ export function fresh(): Game {
     serial: 0,
   };
 }
-const day = (t: number) => Math.floor((t - START) / DAY);
+export const day = (t: number) => Math.floor((t - START) / DAY);
 const fmt = (n: number) => n.toLocaleString("ko-KR");
 const pick = (rows: number[][], rand: Random) => {
   const x = rand() * 1000;
@@ -111,13 +120,18 @@ export function standings(g: Game) {
 export function draw(g: Game, rand: Random) {
   const board = standings(g);
   if (!board.final) throw Error("마지막 폭탄 판정을 기다려 주세요.");
-  if (g.winner) return g.winner;
-  if (!board.rooms.some((r) => r.slots > 0)) return null;
-  let ticket = Math.floor(
-    rand() * board.rooms.reduce((n, r) => n + r.slots, 0),
-  );
-  g.winner = board.rooms.find((r) => (ticket -= r.slots) < 0)?.name;
+  g.winner ??= pickRoom(board.rooms, rand) ?? undefined;
   return g.winner ?? null;
+}
+// 구슬 한 개가 한 칸. 0개 이하인 방은 칸이 없다.
+export function pickRoom(
+  rooms: { name: string; slots: number }[],
+  rand: Random,
+) {
+  const all = rooms.reduce((n, r) => n + r.slots, 0);
+  if (all <= 0) return null;
+  let ticket = Math.floor(rand() * all);
+  return rooms.find((r) => (ticket -= r.slots) < 0)?.name ?? null;
 }
 export const COMMAND =
   /^!(소원|세배|아이템|복주머니|황금구매|황금복주머니|키우기|고|스톱)(?:\s+(.+))?$/u;
@@ -334,6 +348,7 @@ function deliver(g: Game, b: Bomb, rand: Random) {
   b.arrived = g.at;
 }
 function begin(g: Game, b: Bomb) {
+  needPeople(g);
   const r = g.rooms[b.room], basis: Record<string, number> = {};
   b.risk = b.first ? freshRisk(r.freshWins ?? 0) : Math.min(MAX_RISK, b.risk);
   for (const [user, w] of Object.entries(r.people)) {
@@ -361,6 +376,8 @@ function begin(g: Game, b: Bomb) {
   );
 }
 function finish(g: Game, b: Bomb, go: boolean, rand: Random) {
+  // 터질지 뽑기 전에 확인한다. 뽑은 뒤 다시 읽으면 두 번 뽑게 된다.
+  needPeople(g);
   const r = g.rooms[b.room], v = b.vote!;
   const pass = go && rand() * 100 >= v.risk;
   const bonus = v.round >= 5;
@@ -431,7 +448,7 @@ export function advance(g: Game, to: number, rand: Random) {
   for (;;) {
     const t = g.at;
     for (const b of [...g.bombs]) {
-      if (b.vote && b.vote.end <= t) {
+      if (b.vote && b.vote.end <= t && mine(g, b)) {
         const v = b.vote, { go, stop } = counts(v);
         if (!v.tie && go === stop) {
           v.tie = true;
@@ -444,7 +461,7 @@ export function advance(g: Game, to: number, rand: Random) {
       }
     }
     for (const b of [...g.bombs]) {
-      if (b.vote) continue;
+      if (b.vote || !mine(g, b)) continue;
       if (b.room && t < END && b.arrived + DAY <= t) {
         const r = g.rooms[b.room];
         r.excluded = r.until <= t;
@@ -468,7 +485,9 @@ export function advance(g: Game, to: number, rand: Random) {
       ) waiting.set(b.room, b);
     }
     // 방별 방송 시간만 누적한다. 전달받은 것이 있으면 새 폭탄 대신 한 개만 연다.
-    const rooms = Object.entries(g.rooms);
+    const rooms = Object.entries(g.rooms).filter(([id]) =>
+      g.only === undefined || id === g.only
+    );
     for (const [id, r] of rooms) {
       if (busy.has(id)) continue;
       let b = waiting.get(id);
@@ -488,6 +507,7 @@ export function advance(g: Game, to: number, rand: Random) {
     if (t === to) return;
     let next = t < END ? Math.min(to, END) : to;
     for (const b of g.bombs) {
+      if (!mine(g, b)) continue;
       if (b.vote) next = Math.min(next, b.vote.end);
       else if (!b.room) {
         if (b.arrived > t) next = Math.min(next, b.arrived);

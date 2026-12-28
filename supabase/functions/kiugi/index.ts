@@ -28,10 +28,19 @@ let saltPromise: Promise<string> | null = null;
 const chunks = <T>(list: T[], n: number) => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, i * n + n));
 
 const store = {
-  s3Read: (receipt: string | null) => q(db.rpc('kg_s3_read', { p_receipt: receipt })),
-  s3Write: (version: number, receipt: string | null, state: unknown, board: unknown) =>
-    q(db.rpc('kg_s3_write', { p_version: version, p_receipt: receipt, p_state: state, p_board: board })),
-  s3Board: async () => (await q(db.from('kg_s3').select('board').eq('singleton', true).single())).board,
+  s3Read: (receipt: string | null, room: string, user: string, full: boolean) =>
+    q(db.rpc('kg_s3_read', { p_receipt: receipt, p_room: room, p_user: user, p_full: full })),
+  s3Write: (p: unknown) => q(db.rpc('kg_s3_write', { p })),
+  s3Board: (now: number, end: number) => q(db.rpc('kg_s3_board', { p_now: now, p_end: end })),
+  s3Due: async (now: number, end: number) => (await q(db.rpc('kg_s3_due', { p_now: now, p_end: end }))) || [],
+  s3Claim: (now: number) => q(db.rpc('kg_s3_claim', { p_now: now })),
+  s3Admin: () => q(db.rpc('kg_s3_admin')),
+  s3SetBalls: (room: string, before: number, after: number, note: string, now: number) =>
+    q(db.rpc('kg_s3_set_balls', { p_room: room, p_before: before, p_after: after, p_note: note, p_now: now })),
+  s3Draw: (winner: string, rooms: unknown, now: number, end: number) =>
+    q(db.rpc('kg_s3_draw', { p_winner: winner, p_rooms: rooms, p_now: now, p_end: end })),
+  // 운영자 키(사용 승인 관리 화면과 같은 키) — 서버에는 해시만 있다
+  adminHash: () => q(db.rpc('junlive_admin_token_hash')),
   ipSalt: () => (saltPromise ||= (async () => {
     const r = await q(db.from('junlive_secrets').select('value').eq('key', 'ip_salt').maybeSingle());
     if (!r?.value) throw v.fail(503, '잠시 문제가 생겼어요.');
@@ -138,8 +147,8 @@ const store = {
   // 미리 만든 답(2026-10-18 — 사이트가 먼저 읽는 공개 파일, 버킷 kg-snap · supabase/kiugi-snap.sql). 실패해도 답에는 영향 없음(기록만).
   //  cacheControl 60초(2026-10-20, 예전 5초): 저장소 CDN·브라우저가 1분 동안 같은 파일을 내준다 — 저장소 읽기를 줄이는 대신 내용이 최대 1분 늦다.
   //  사이트(docs/api.js SNAP_STALE_MS 3분)는 이 1분 + 다시 쓰는 간격(15초)보다 오래된 파일일 때만 뒤에서 함수에 묻는다(캐시 때문에 모두가 함수를 부르지 않게).
-  putSnap: async (path: string, text: string) => {
-    const { error } = await db.storage.from('kg-snap').upload(path, new Blob([text], { type: 'application/json' }), { upsert: true, contentType: 'application/json', cacheControl: '60' });
+  putSnap: async (path: string, text: string, seconds = 60) => {
+    const { error } = await db.storage.from('kg-snap').upload(path, new Blob([text], { type: 'application/json' }), { upsert: true, contentType: 'application/json', cacheControl: String(seconds) });
     if (error) console.error('kg-snap', path, error.message);
   }
 };

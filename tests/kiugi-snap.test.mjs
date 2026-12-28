@@ -66,18 +66,18 @@ test('빠르게: 페이지·캐릭터·찾기는 한도·페이지·하트를 �
   assert.equal((await body(await w.get('health'))).json.snaps, true);
   const index = await readFile(new URL('../supabase/functions/kiugi/index.ts', import.meta.url), 'utf8');
   assert.match(index, /storage\.from\('kg-snap'\)\.upload\(path, new Blob/);
-  assert.match(index, /cacheControl: '60'/, '2026-10-20: 저장소 CDN·브라우저 캐시 60초(예전 5초)');
+  assert.match(index, /seconds = 60\) => \{.*cacheControl: String\(seconds\)/s, '2026-10-20: 저장소 CDN·브라우저 캐시 60초(예전 5초)');
 });
 
 test('미리 만든 답 캐시는 그대로(CDN 60초 · 다시 쓰는 간격 15초) · 시즌 2 사이트는 kg-snap(메인·DJ 페이지 답)을 읽지 않는다(지도는 tr-snap/map.json)', async () => {
   const index = await readFile(new URL('../supabase/functions/kiugi/index.ts', import.meta.url), 'utf8');
-  const cdnSeconds = Number(/cacheControl: '(\d+)'/.exec(index)?.[1]);
+  const cdnSeconds = Number(/seconds = (\d+)\) =>/.exec(index)?.[1]);
   const handler = await readFile(new URL('../supabase/functions/kiugi/handler.ts', import.meta.url), 'utf8');
   const gapMs = Number(/snapGapMs \?\? (\d+)/.exec(handler)?.[1]);
   assert.equal(cdnSeconds, 60); assert.equal(gapMs, 15000);
   // 2026-11-15 시즌 2: 첫 화면은 영토 지도 — 예전 메인 답(home.json)을 미리 받지 않는다
   const api = await readFile(new URL('../docs/api.js', import.meta.url), 'utf8'), html = await readFile(new URL('../docs/index.html', import.meta.url), 'utf8');
-  for (const [f, src] of [['api.js', api], ['index.html', html]]) assert.doesNotMatch(src, /kg-snap/, f);
+  for (const [f, src] of [['api.js', api], ['index.html', html]]) assert.doesNotMatch(src, /kg-snap\/(?!season3\.json)/, f); // 시즌3 현황 파일만 읽는다(2026-12-28)
   // 지도 파일은 처음부터 미리 받는다(2026-11-21~12-01 에는 맨 위 작은 스크립트가 시즌 2 화면일 때만 붙였다 — 예고를 걷어내며 다시 link 줄로)
   assert.match(html, /<link rel="preload" href="https:\/\/aksegkhhugqvvaidgvro\.supabase\.co\/storage\/v1\/object\/public\/tr-snap\/map\.json" as="fetch" crossorigin>/);
   assert.equal([...html.matchAll(/<link rel="preload"/g)].length, 1, '미리 받는 파일은 지도 하나');

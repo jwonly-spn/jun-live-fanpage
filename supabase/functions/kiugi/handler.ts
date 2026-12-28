@@ -6,13 +6,15 @@
 //  page·find·home·heart 는 시즌 1 사이트가 쓰던 길 — 그대로 두지만 시즌 2 사이트는 부르지 않는다(API.md "시즌 2").
 //  함수 v4(2026-11-18 보스전 보기): POST app 의 action fight-appear·fight-join·fight·fight-land·fight-drop(먼치킨이 서명) · GET fights(?slug= 그 DJ 것만) · GET fights/<id>(API.md "보스전 보기")
 import * as v from './lib.ts';
-import { season3 } from './season3-service.ts';
-import { START } from './season3.ts';
+import { admin as s3Admin, season3, tick as s3Tick } from './season3-service.ts';
+import { END, START } from './season3.ts';
 
 // 사이트 주소(올리기 답의 url). 2026-10-20 ~ 11-08 은 임시로 http 였다(GitHub Pages 인증서가 "new" 에서 멈춤).
 //  2026-11-08 키우기.com 을 Cloudflare 로 옮겨 https 가 열렸고(항상 HTTPS — http 는 https 로, 키우기.com 은 www 로 넘어간다) 2026-11-09 https 로 되돌림.
 export const SITE = 'https://xn--ok0bp87bn6g.com/';
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, apikey, content-type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Max-Age': '86400' };
+// 시즌3 뽑기: 예측할 수 없는 0 이상 1 미만
+const s3Fair = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
 const json = (body: unknown, status = 200, cache = 'no-store') => new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': cache, 'X-Content-Type-Options': 'nosniff' } });
 // Cloudflare 가 넣는 cf-connecting-ip(사용자가 바꿀 수 없음) → 없으면 x-forwarded-for 첫 칸
 const clientIp = (req: Request) => req.headers.get('cf-connecting-ip') || (req.headers.get('x-forwarded-for') || '').split(',')[0].trim();
@@ -82,12 +84,12 @@ export function createHandler(store: Record<string, any>, opts: Record<string, a
   //  파일에는 답 그대로 + snapAt(만든 때). 닫힌 페이지는 {closed:true} 로 덮는다(사이트는 그 파일을 쓰지 않고 서버에 묻는다).
   const snapGapMs: number = opts.snapGapMs ?? 15000;
   const snapAt = new Map<string, number>();
-  function putSnap(path: string, body: Record<string, unknown>, force = false) {
+  function putSnap(path: string, body: Record<string, unknown>, force = false, seconds = 60) {
     if (typeof store.putSnap !== 'function') return;
     const t = now();
     if (!force && t - (snapAt.get(path) || 0) < snapGapMs) return;
     snapAt.set(path, t);
-    later(Promise.resolve().then(() => store.putSnap(path, JSON.stringify({ ...body, snapAt: t }))));
+    later(Promise.resolve().then(() => store.putSnap(path, JSON.stringify({ ...body, snapAt: t }), seconds)));
   }
   const snapPath = (slug: string) => `page/${slug}.json`;
   // 이 DJ 페이지의 미리 만든 답을 새로(올리기·하트 뒤) — 실패해도 조용히
@@ -104,6 +106,26 @@ export function createHandler(store: Record<string, any>, opts: Record<string, a
   function refreshHomeSnap() {
     if (typeof store.putSnap !== 'function' || now() - (snapAt.get('home.json') || 0) < snapGapMs) return;
     later((async () => putSnap('home.json', await buildHome()))());
+  }
+  // 시즌3 현황(이름·수량·소원만). 방송이 꺼진 방의 마감도 이때 대신 진행한다. 사이트는 미리 만든 파일을 먼저 읽는다.
+  const s3Random = () => opts.seasonRandom ?? s3Fair;
+  function refreshS3Snap() {
+    if (typeof store.putSnap !== 'function' || now() - (snapAt.get('season3.json') || 0) < snapGapMs) return;
+    later((async () => putSnap('season3.json', await store.s3Board(now(), END), false, 10))());
+  }
+  async function s3Operate(req: Request) {
+    const given = req.headers.get('x-junlive-admin') || '';
+    await limitBy(req, 's3:admin', 60);
+    const stored = await store.adminHash(), actual = given.length >= 32 ? await v.sha256hex(given) : '';
+    let diff = actual.length === 64 && typeof stored === 'string' && stored.length === 64 ? 0 : 1;
+    for (let i = 0; i < 64; i++) diff |= (actual.charCodeAt(i) || 0) ^ (typeof stored === 'string' ? stored.charCodeAt(i) || 0 : 0);
+    if (diff !== 0) throw v.fail(403, '관리자 키가 맞지 않아요.');
+    const text = await req.text();
+    if (text.length > 4096) throw v.fail(413, '요청이 너무 커요.');
+    let b: any = null;
+    try { b = JSON.parse(text); } catch { /* 아래 */ }
+    if (!b || typeof b !== 'object') throw v.fail(400, '요청을 읽지 못했어요.');
+    return json(await s3Admin(store, b, now(), s3Random()));
   }
   const approved = (dev: any) => dev?.state === 'approved' && !dev.review;
   // 서명한 기기 → 게임 기기(위 store 약속 gameDevice). 없거나 던지거나 이상한 답이면 서명한 기기 그대로.
@@ -312,7 +334,10 @@ export function createHandler(store: Record<string, any>, opts: Record<string, a
       if (text.length > 4096) throw v.fail(413, '시즌3 요청이 너무 커요.');
       await limit(`kg:s3:${device}`, 60, 600, '잠시 뒤에 다시 참여해 주세요.');
       if (!await store.nonce('kg:' + device + ':' + b.nonce, at + v.NONCE_MS)) throw v.fail(409, '이미 처리한 요청이에요.');
-      return json(await season3(store, device, b.payload, at, opts.seasonRandom ?? Math.random));
+      const out = await season3(store, device, b.payload, at, s3Random());
+      later(s3Tick(store, at, s3Random()));
+      refreshS3Snap();
+      return json(out);
     }
     return b.action === 'upload' ? await upload(b, device, at) : await fightWrite(b, device, at);
   }
@@ -500,7 +525,9 @@ export function createHandler(store: Record<string, any>, opts: Record<string, a
         if (route === 'health') return json({ service: 'jun-live-kiugi', v: v.PAYLOAD_VERSION, s2: true, v2Until: Number.isFinite(v2Until) ? new Date(v2Until).toISOString() : null, hearts: true, pets: true, motions: true, exp: true, snaps: typeof store.putSnap === 'function' });
         if (route === 'season3' && now() >= START) {
           await limitBy(req, 's3:view', 120, '잠시 뒤에 다시 확인해 주세요.');
-          return json(await store.s3Board(), 200, 'public, max-age=3');
+          later(s3Tick(store, now(), s3Random()));
+          refreshS3Snap();
+          return json(await cached('s3', () => store.s3Board(now(), END), 3000), 200, 'public, max-age=3');
         }
         if (route === 'fights') return await fights(url, req);
         if (route.startsWith('fights/')) return await fight(route.slice('fights/'.length), req);
@@ -512,6 +539,7 @@ export function createHandler(store: Record<string, any>, opts: Record<string, a
       }
       if (req.method === 'POST' && route === 'heart') return await heart(req);
       if (req.method === 'POST' && route === 'app') return await app(req);
+      if (req.method === 'POST' && route === 'season3-admin') return await s3Operate(req);
       return json({ error: '찾을 수 없어요.' }, 404);
     } catch (error) {
       const e = error as v.Fail;

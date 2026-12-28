@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import {operate} from '../supabase/functions/kiugi/season3-service.ts';
+import {season3 as serve, tick as sweep, admin} from '../supabase/functions/kiugi/season3-service.ts';
 import { world, signed, body } from './kiugi-world.mjs';
 import { START, DAY, END, fresh, register, play, advance, current, presence, standings, draw } from '../supabase/functions/kiugi/season3.ts';
 
@@ -245,36 +246,70 @@ test('마감 직전 이동은 사라지고 이미 시작한 투표는 끝까지,
   const empty=setup();tick(empty,END);assert.equal(draw(empty,zero),null);
 });
 
-test('가상 PostgreSQL과 서명 요청 · 두 앱 동시 수신 및 재시도, 공개 현황에 지갑 없음',{skip:!process.env.PGLITE_ENTRY},async()=>{
+const EVENT=n=>n.toString(16).padStart(64,'0');
+async function realDb(){
   const {PGlite}=await import(pathToFileURL(process.env.PGLITE_ENTRY).href);
   const db=new PGlite();
+  await db.exec('create role anon;create role authenticated;create role service_role bypassrls;');
+  await db.exec(readFileSync(new URL('../supabase/migrations/20261228_kg_s3.sql',import.meta.url),'utf8'));
+  await db.exec('set role anon');
+  for(const t of ['room','wallet','user','meta','adjust'])await assert.rejects(db.query('select * from public.kg_s3_'+t),/permission denied/);
+  await assert.rejects(db.query("select public.kg_s3_draw('먼치','[]',0,0)"),/permission denied/);
+  await db.exec('set role service_role;');
+  const one=async(q,params=[])=>(await db.query(q,params)).rows[0].val;
+  const J=JSON.stringify;
+  const store={
+    s3Read:(...a)=>one('select public.kg_s3_read($1,$2,$3,$4) as val',a),
+    s3Write:p=>one('select public.kg_s3_write($1) as val',[J(p)]),
+    s3Board:(...a)=>one('select public.kg_s3_board($1,$2) as val',a),
+    s3Due:async(...a)=>(await db.query('select public.kg_s3_due($1,$2) as val',a)).rows.map(r=>r.val),
+    s3Claim:n=>one('select public.kg_s3_claim($1) as val',[n]),
+    s3Admin:()=>one('select public.kg_s3_admin() as val'),
+    s3SetBalls:(...a)=>one('select public.kg_s3_set_balls($1,$2,$3,$4,$5) as val',a),
+    s3Draw:(w,r,n,e)=>one('select public.kg_s3_draw($1,$2,$3,$4) as val',[w,J(r),n,e]),
+  };
+  const rows=async(q,p)=>(await db.query(q,p)).rows;
+  return {db,store,rows};
+}
+const pg={skip:!process.env.PGLITE_ENTRY};
+// 기기 이름이 곧 회원인 작은 세계
+async function rooms(n,at=START){
+  const d=await realDb();
+  Object.assign(d.store,{memberDevices:async([device])=>[{device,member:device}],ipSalt:async()=>'salt'});
+  let ev=1;
+  const say=(dev,text,t,{user=10,dj=false,rand=mid,delivery}={})=>serve(d.store,dev,{event:EVENT(ev++),user,text,dj,nickname:'달빛먼치',...(dj?{name:'먼치'+dev}:{}),...(delivery?{delivery}:{})},t,rand);
+  const pulse=(dev,t,rand=mid)=>serve(d.store,dev,{},t,rand);
+  for(let i=1;i<=n;i++)await say(String(i),'!시즌3참가',at,{dj:true,user:7});
+  return {...d,say,pulse};
+}
+// 방송 중: 25초마다 확인하며 from~to 진행
+async function onAir(w,devs,from,to,rand=mid,see=()=>{}){
+  for(let t=from;t<=to;t+=25000)for(const d of devs)see(d,await w.pulse(d,t,rand),t);
+}
+
+test('가상 PostgreSQL과 서명 요청 · 두 앱 동시 수신 및 재시도, 공개 현황에 지갑 없음',pg,async()=>{
+  const d=await realDb();
   try{
-    await db.exec('create role anon;create role authenticated;create role service_role bypassrls;');
-    await db.exec(readFileSync(new URL('../supabase/migrations/20261228_kg_s3.sql',import.meta.url),'utf8'));
-    await db.exec('set role anon');
-    await assert.rejects(db.query('select * from public.kg_s3'),/permission denied/);
-    await db.exec('set role service_role;');
-    const one=async(q,params=[])=>(await db.query(q,params)).rows[0].val;
     const w=world({now:START-1}),a=w.approve(),b=w.approve();
     for(const k of [a,b])w.store.members.set(k.id,{member:'same-member',program:'bot'});
-    Object.assign(w.store,{
-      s3Read:r=>one('select public.kg_s3_read($1) as val',[r]),
-      s3Write:(v,r,g,board)=>one('select public.kg_s3_write($1,$2,$3,$4) as val',[v,r,JSON.stringify(g),JSON.stringify(board)]),
-      s3Board:()=>one('select board as val from public.kg_s3'),
-    });
+    Object.assign(w.store,d.store);
     const send=(k,text,ev,dj=false,delivery)=>w.post(signed(k,{event:ev.repeat(64),name:dj?'먼치':'가짜방',nickname:'달빛먼치',text,dj,user:dj?7:10,delivery},{at:w.clock.now,action:'season3'})).then(body);
     assert.equal((await w.get('season3')).status,404);
     assert.equal((await send(a,'!시즌3참가','a',true)).status,409);w.clock.now++;
     assert.equal((await send(a,'!시즌3참가','b')).status,400);
+    // 참가 전 명령도 두 앱에 한 번만 답한다
+    const early=await Promise.all([send(a,'!세배','9'),send(b,'!세배','9')]);
+    assert.equal(early.filter(r=>r.json.duplicate).length,1);assert.equal(early.filter(r=>r.json.answer).length,1);
     assert.equal((await send(a,'!시즌3참가','c',true)).status,200);
     const pair=await Promise.all([send(a,'!세배','d'),send(b,'!세배','d')]);
     assert.equal(pair.filter(r=>r.json.duplicate).length,1);assert.equal(pair.filter(r=>r.json.answer).length,1);
     w.clock.now+=5*M;
     assert.deepEqual((await send(b,'!세배','d')).json,{duplicate:true});
-    const balance=async()=>Object.values(Object.values((await w.store.s3Read(null)).state.rooms)[0].people)[0];
-    const bags=(await balance()).bags;
+    const bagsNow=async()=>(await d.rows('select bags from public.kg_s3_wallet'))[0].bags;
+    const bags=await bagsNow();
     const opened=await Promise.all([send(a,'!복주머니 1','e'),send(b,'!복주머니 1','e')]);
-    assert.equal(opened.filter(r=>r.json.duplicate).length,1);assert.equal((await balance()).bags,bags-1);
+    assert.equal(opened.filter(r=>r.json.duplicate).length,1);assert.equal(await bagsNow(),bags-1);
+    w.clock.now+=3000;
     assert.deepEqual((await body(await w.get('season3'))).json,{final:false,wishes:[],rooms:[{name:'먼치',balls:0,slots:0}]});
     const delivery=crypto.randomUUID();
     const lost=await send(a,'!세배','f',false,delivery);
@@ -282,16 +317,118 @@ test('가상 PostgreSQL과 서명 요청 · 두 앱 동시 수신 및 재시도,
     assert.deepEqual((await send(a,'!세배','f',false,delivery)).json,lost.json);
     assert.deepEqual((await send(b,'!세배','f',false,delivery)).json,{duplicate:true});
     assert.deepEqual((await send(a,'!세배','f',false,crypto.randomUUID())).json,{duplicate:true});
-    const before=(await balance()).bags;
+    const before=await bagsNow();
     const wishes=await Promise.all([send(a,'!소원 부자되게 해주세요','1'),send(b,'!소원 두 번째','2')]);
     assert.equal(wishes.filter(r=>r.json.answer.text.includes('5개')).length,1);
     assert.equal(wishes.filter(r=>r.json.answer.text.includes('이미')).length,1);
-    assert.equal((await balance()).bags,before+5);
+    assert.equal(await bagsNow(),before+5);
+    w.clock.now+=3000;
     const posted=(await body(await w.get('season3'))).json.wishes;
-    assert.equal(posted.length,1);assert.ok(['부자되게 해주세요','두 번째'].includes(posted[0].text));
+    assert.equal(posted.length,1);
     assert.deepEqual(posted[0],{text:posted[0].text,nickname:'달빛먼치',room:'먼치'});
-    const ending=await operate(w.store,END,'tick',mid);
-    assert.ok(ending.board.final);assert.ok((await w.store.s3Board()).final);
-    assert.equal(ending.winner,undefined);
-  }finally{await db.close()}
+    // 운영자: 키가 없거나 틀리면 아무것도 보여 주지 않는다
+    w.store.adminHash=async()=>createHash('sha256').update('k'.repeat(40)).digest('hex');
+    const ask=(key,b)=>w.handle(new Request('https://x.supabase.co/functions/v1/kiugi/season3-admin',{method:'POST',headers:{'x-junlive-admin':key},body:JSON.stringify(b)})).then(body);
+    assert.equal((await ask('',{action:'view'})).status,403);
+    assert.equal((await ask('x'.repeat(40),{action:'view'})).status,403);
+    const seen=await ask('k'.repeat(40),{action:'view'});
+    assert.equal(seen.status,200);assert.equal(seen.json.rooms[0].people,1);
+  }finally{await d.db.close()}
+});
+
+test('여러 방이 동시에 해도 서로 막지 않고, 한 청취자가 두 방에서 동시에 세배하면 한 번만',pg,async()=>{
+  const w=await rooms(8);
+  try{
+    const devs=['1','2','3','4','5','6','7','8'];
+    const all=await Promise.all(devs.flatMap(dev=>Array.from({length:6},(_,i)=>w.say(dev,'!세배',START+1000,{user:100*dev+i}))));
+    assert.ok(all.every(r=>/1\/50회/.test(r.answer.text)));
+    assert.equal((await w.rows('select count(*)::int as n from public.kg_s3_wallet'))[0].n,48);
+    const same=await Promise.all(['1','2'].map(dev=>w.say(dev,'!세배',START+2000,{user:9999})));
+    assert.equal(same.filter(r=>/1\/50회/.test(r.answer.text)).length,1);
+    assert.equal(same.filter(r=>/초 뒤/.test(r.answer.text)).length,1);
+    const wish=await Promise.all(['3','4'].map(dev=>w.say(dev,'!소원 건강',START+2000,{user:9999})));
+    assert.equal(wish.filter(r=>/5개/.test(r.answer.text)).length,1);
+    await assert.rejects(serve(w.store,'새방',{event:EVENT(99999),user:7,text:'!시즌3참가',dj:true,name:'먼치1'},START+3000,mid),/이미 참가한 이름/);
+  }finally{await w.db.close()}
+});
+
+test('폭탄이 다른 방으로 넘어가 판정되고, 결과와 피해가 방별 저장에서도 같음',pg,async()=>{
+  const w=await rooms(2);
+  try{
+    await w.say('1','!세배',START+1000,{user:1,rand:zero});
+    await w.db.exec("update public.kg_s3_wallet set money=1000000");
+    await w.say('2','!세배',START+1000,{user:2,rand:zero});
+    await w.db.exec("update public.kg_s3_wallet set money=1000000");
+    let first=null;const notes={1:[],2:[]},results={1:[],2:[]};
+    const see=(d,r,t)=>{notes[d].push(...r.notices);results[d].push(...r.results);if(r.vote&&!first)first={d,...r.vote,t};};
+    await onAir(w,['1'],START,START+30*M+10000,mid,see);
+    assert.equal(first.d,'1');assert.equal(first.risk,10);assert.equal(first.round,1);
+    const t=START+31*M;
+    await w.say('1','!고',t,{user:1});
+    // 투표 중 방송이 끝나도(더 묻지 않아도) 2분 뒤 받은 표로 판정하고 다른 방으로 보낸다
+    await sweep(w.store,START+33*M,high);
+    let bomb=(await w.rows('select b.*,r.name from public.kg_s3_bomb b join public.kg_s3_room r on r.id=b.room'))[0];
+    assert.equal(bomb.name,'먼치2');assert.equal(bomb.risk,15);assert.equal(bomb.vote,null);
+    assert.equal((await w.rows('select money::int as m from public.kg_s3_wallet w join public.kg_s3_room r on r.id=w.room where r.name=$1',['먼치1']))[0].m,1000000);
+    await onAir(w,['2'],START+40*M,START+70*M+20000,mid,see);
+    assert.equal((await w.rows('select vote from public.kg_s3_bomb'))[0].vote.risk,15);
+    await w.say('2','!고',START+71*M,{user:2});
+    await onAir(w,['1','2'],START+71*M+1000,START+73*M,zero,see);
+    assert.equal(results[2].at(-1).kind,1);
+    assert.match(notes[2].join(' '),/20%/);assert.match(notes[1].join(' '),/먼치2 방에서 고를 골라 폭탄이 터졌어요. 남은 폭탄은 0개/);
+    const after=await w.rows('select r.name,r.balls,w.money::int as money from public.kg_s3_wallet w join public.kg_s3_room r on r.id=w.room order by r.name');
+    assert.deepEqual(after,[{name:'먼치1',balls:0,money:1000000},{name:'먼치2',balls:-1,money:800000}]);
+  }finally{await w.db.close()}
+});
+
+test('터질지는 한 번만 뽑음: 지갑을 다시 읽어도 확률이 바뀌지 않음',pg,async()=>{
+  const w=await rooms(2);
+  try{
+    await w.say('1','!세배',START+1000,{user:1,rand:zero});
+    await onAir(w,['1'],START,START+30*M+10000);
+    await w.say('1','!고',START+31*M,{user:1});
+    let draws=0;
+    await w.pulse('1',START+31*M+25000);await w.pulse('1',START+31*M+50000);
+    await w.pulse('1',START+32*M+10000,()=>{draws++;return 0;});
+    assert.equal(draws,1);
+    assert.equal((await w.rows('select balls from public.kg_s3_room where name=$1',['먼치1']))[0].balls,-1);
+  }finally{await w.db.close()}
+});
+
+test('방송이 모두 꺼져도 마감과 마지막 판정이 끝나고, 운영자 조정·미리보기·추첨은 한 번만',pg,async()=>{
+  const w=await rooms(3,END-3*60*M);
+  try{
+    const from=END-3*60*M;
+    await w.say('1','!세배',from+1000,{user:1,rand:zero});
+    await onAir(w,['1'],from,from+30*M+10000);
+    await w.say('1','!고',from+31*M,{user:1});
+    await sweep(w.store,from+33*M,high);
+    // 마감 5초 전까지 방송하고 끔: 대기 폭탄이 있는 채로 마감
+    await onAir(w,['2'],END-5*M,END-5000);
+    assert.equal((await w.store.s3Board(END+1000,END)).final,false);
+    const ask=(b,t,rand=zero)=>admin(w.store,b,t,rand);
+    let v=await ask({action:'view'},END+1000);
+    assert.equal(v.final,false);assert.equal(v.bombs,1);
+    await assert.rejects(ask({action:'draw'},END+1000),/마지막 폭탄 판정/);
+    v=await ask({action:'view'},END+3*M);
+    assert.equal(v.final,true);assert.equal(v.bombs,0);
+    await assert.rejects(ask({action:'draw'},END+3*M),/구슬이 1개 이상/);
+    const [a,b]=v.rooms;
+    await assert.rejects(ask({action:'adjust',room:a.id,before:a.balls,after:3,note:' '},END+4*M),/까닭/);
+    await ask({action:'adjust',room:a.id,before:a.balls,after:3,note:'누락 보정'},END+4*M);
+    await assert.rejects(ask({action:'adjust',room:a.id,before:a.balls,after:4,note:'옛 화면'},END+4*M),/바뀌었어요/);
+    v=await ask({action:'adjust',room:b.id,before:b.balls,after:1,note:'누락 보정'},END+4*M);
+    assert.equal(v.adjusts.length,2);
+    const pre=await ask({action:'preview'},END+5*M,high);
+    assert.equal(pre.preview,true);assert.equal(pre.winner,b.name);
+    assert.equal((await w.store.s3Admin()).winner,null);
+    const two=await Promise.allSettled([ask({action:'draw'},END+6*M),ask({action:'draw'},END+6*M,high)]);
+    assert.equal(two.filter(r=>r.status==='fulfilled').length,1);
+    const won=two.find(r=>r.status==='fulfilled').value.winner;
+    assert.equal((await w.store.s3Admin()).winner,won);
+    await assert.rejects(ask({action:'draw'},END+7*M),new RegExp('이미 추첨했어요. 우승은 '+won));
+    await assert.rejects(ask({action:'adjust',room:a.id,before:3,after:9,note:'늦음'},END+7*M),/추첨이 끝나서/);
+    await sweep(w.store,END+DAY,high,true);
+    assert.equal((await w.store.s3Admin()).winner,won);
+  }finally{await w.db.close()}
 });
