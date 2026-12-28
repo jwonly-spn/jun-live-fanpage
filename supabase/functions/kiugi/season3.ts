@@ -67,6 +67,8 @@ export type Game = {
   at: number;
   rooms: Record<string, Room>;
   bows: Record<string, Bow>;
+  wished?: Record<string, true>;
+  wishes?: string[];
   bombs: Bomb[];
   serial: number;
   winner?: string;
@@ -98,6 +100,7 @@ export function standings(g: Game) {
   const final = g.at >= END && !g.bombs.length;
   return {
     final,
+    wishes: g.wishes ?? [],
     rooms: Object.values(g.rooms).map((r) => ({
       name: r.name,
       balls: r.balls,
@@ -117,7 +120,7 @@ export function draw(g: Game, rand: Random) {
   return g.winner ?? null;
 }
 export const COMMAND =
-  /^!(세배|아이템|복주머니|황금구매|황금복주머니|키우기|고|스톱)(?:\s+(.+))?$/u;
+  /^!(소원|세배|아이템|복주머니|황금구매|황금복주머니|키우기|고|스톱)(?:\s+(.+))?$/u;
 export type Chat = { user: string; text: string; dj: boolean };
 export type Answer = { text: string; found?: number; total?: number };
 export function play(g: Game, id: string, c: Chat, rand: Random): Answer {
@@ -127,7 +130,7 @@ export function play(g: Game, id: string, c: Chat, rand: Random): Answer {
   const quantity = ["복주머니", "황금구매", "황금복주머니"].includes(cmd);
   if (
     !cmd ||
-    arg &&
+    cmd !== "소원" && arg &&
       (!quantity ||
         !(/^[1-9]\d*$/.test(arg) && Number.isSafeInteger(Number(arg))))
   ) return { text: "명령어와 수량을 확인해 주세요." };
@@ -141,8 +144,32 @@ export function play(g: Game, id: string, c: Chat, rand: Random): Answer {
   if (cmd === "고" || cmd === "스톱") return vote(g, id, c, cmd === "고", rand);
   if (at >= END) return { text: "시즌3 참여가 끝났어요." };
   if (c.dj) return { text: "DJ는 폭탄 투표에 참여할 수 있어요." };
+  if (cmd === "소원") {
+    if (g.wished?.[user]) {
+      return { text: "이미 소원을 남겼어요. 시즌3 전체에서 한 번만 가능해요." };
+    }
+    if (
+      !arg ||
+      !/[^\s\p{C}\p{M}\p{Default_Ignorable_Code_Point}\u2800]/u.test(arg) ||
+      /[\p{Cc}\p{Bidi_Control}]/u.test(arg)
+    ) {
+      return {
+        text: "예) !소원 부자되게 해주세요\n소원 내용만 키우기.com에 공개돼요.",
+      };
+    }
+  }
   const w = r.people[user] ??= { day: day(at), bags: 0, gold: [], money: 0 };
   settle(w, at);
+  if (cmd === "소원") {
+    // 공개 목록에는 작성자나 방 식별자를 넣지 않아요.
+    (g.wished ??= {})[user] = true;
+    (g.wishes ??= []).push(arg);
+    w.bags += 5;
+    return {
+      text:
+        "올해의 소원을 남겼어요! 일반 복주머니 5개를 받았어요.\n키우기.com에서 소원을 볼 수 있어요.",
+    };
+  }
   if (cmd === "아이템") {
     return {
       text:

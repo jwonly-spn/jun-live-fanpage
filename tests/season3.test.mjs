@@ -20,6 +20,26 @@ function drop(g,room='a',wait=0,risk=10){
   g.bombs.push({id:++g.serial,arrived:g.at,room,risk,first:risk===10});
   tick(g,g.at);
 }
+test('소원은 계정마다 시즌에 한 번, 남긴 방에만 일반 복주머니 5개',()=>{
+  const g=setup();
+  for(const text of ['!소원','!소원   ','!소원 \u200bㅤ⠀','!소원 \u202eabc']){
+    assert.match(chat(g,text).text,/예\)/);
+  }
+  chat(g,'!소원 DJ',mid,'a','u',true);
+  assert.deepEqual(standings(g).wishes,[]);
+  chat(g,'!세배',zero);
+  const w=g.rooms.a.people.u,before=w.bags;
+  assert.match(chat(g,'!소원 부자되게 해주세요').text,/5개/);
+  assert.equal(w.bags,before+5);assert.equal(w.gold.length,0);assert.equal(g.bows.u.count,1);
+  tick(g,START+DAY);
+  assert.match(chat(g,'!소원 다시',mid,'b').text,/이미/);
+  assert.equal(g.rooms.b.people.u,undefined);
+  chat(g,'!소원 <꿈> & 건강!',mid,'b','u2');
+  assert.equal(g.rooms.b.people.u2.bags,5);
+  tick(g,END);
+  assert.match(chat(g,'!소원 마감',mid,'b','u3').text,/끝났/);
+  assert.deepEqual(standings(g).wishes,['부자되게 해주세요','<꿈> & 건강!']);
+});
 test('한국 자정과 방 이동 뒤에도 5분 경계를 지키고 첫 회 황금은 없음',()=>{
   const g=setup();
   tick(g,START+DAY-M);
@@ -252,13 +272,20 @@ test('가상 PostgreSQL과 서명 요청 · 두 앱 동시 수신 및 재시도,
     const bags=(await balance()).bags;
     const opened=await Promise.all([send(a,'!복주머니 1','e'),send(b,'!복주머니 1','e')]);
     assert.equal(opened.filter(r=>r.json.duplicate).length,1);assert.equal((await balance()).bags,bags-1);
-    assert.deepEqual((await body(await w.get('season3'))).json,{final:false,rooms:[{name:'먼치',balls:0,slots:0}]});
+    assert.deepEqual((await body(await w.get('season3'))).json,{final:false,wishes:[],rooms:[{name:'먼치',balls:0,slots:0}]});
     const delivery=crypto.randomUUID();
     const lost=await send(a,'!세배','f',false,delivery);
     assert.ok(lost.json.answer);
     assert.deepEqual((await send(a,'!세배','f',false,delivery)).json,lost.json);
     assert.deepEqual((await send(b,'!세배','f',false,delivery)).json,{duplicate:true});
     assert.deepEqual((await send(a,'!세배','f',false,crypto.randomUUID())).json,{duplicate:true});
+    const before=(await balance()).bags;
+    const wishes=await Promise.all([send(a,'!소원 부자되게 해주세요','1'),send(b,'!소원 두 번째','2')]);
+    assert.equal(wishes.filter(r=>r.json.answer.text.includes('5개')).length,1);
+    assert.equal(wishes.filter(r=>r.json.answer.text.includes('이미')).length,1);
+    assert.equal((await balance()).bags,before+5);
+    const posted=(await body(await w.get('season3'))).json.wishes;
+    assert.equal(posted.length,1);assert.ok(['부자되게 해주세요','두 번째'].includes(posted[0]));
     const ending=await operate(w.store,END,'tick',mid);
     assert.ok(ending.board.final);assert.ok((await w.store.s3Board()).final);
     assert.equal(ending.winner,undefined);

@@ -104,6 +104,76 @@ function roomCard({ name, balls, rank }) {
       h('p', { class: 's3-count' }, '드래곤볼', h('strong', null, amount(balls)), '개')));
 }
 
+// 홈페이지에는 등록 순서대로 받은 소원 본문만 표시해요.
+function wishBook() {
+  const size = 6;
+  let wishes = [], shown = [], page = 0;
+  const latest = h('p', { class: 's3-wish-line', dir: 'auto' });
+  const badge = h('span', { class: 's3-wish-label' });
+  const total = h('span', { class: 's3-wish-count' });
+  const sheet = h('ol', { class: 's3-wish-sheet' });
+  const status = h('p', { role: 'status' });
+  const prev = h('button', { type: 'button', onclick: () => turn(page - 1) }, icon('chevron-left'), '이전');
+  const next = h('button', { type: 'button', onclick: () => turn(page + 1) }, '다음', icon('chevron-right'));
+  const pager = h('div', { class: 's3-wish-pages' }, prev, status, next);
+  const newer = h('button', { type: 'button', class: 's3-wish-new', hidden: true, onclick: showLatest }, '새 소원 보기');
+  const book = h('dialog', { class: 's3-guide s3-book', 'aria-labelledby': 's3-wish-heading' },
+    h('header', null, h('h2', { id: 's3-wish-heading' }, '올해의 소원'), newer,
+      h('button', { type: 'button', 'aria-label': '닫기', onclick: () => book.close() }, icon('close'))),
+    sheet, pager);
+  function showLatest() {
+    shown = wishes;
+    newer.hidden = true;
+    turn(0);
+  }
+  function turn(index) {
+    const pages = Math.ceil(shown.length / size);
+    page = Math.max(0, Math.min(index, pages - 1));
+    const end = shown.length - page * size;
+    sheet.replaceChildren(...shown.slice(Math.max(0, end - size), end).reverse().map((text, i) =>
+      h('li', null, h('span', null, amount(end - i) + '번째 소원'), h('p', { dir: 'auto' }, text))));
+    prev.disabled = !page;
+    next.disabled = page + 1 >= pages;
+    pager.hidden = pages < 2;
+    status.textContent = (page + 1) + ' / ' + pages;
+    book.scrollTop = 0;
+  }
+  const open = h('button', { type: 'button', class: 's3-help', 'aria-haspopup': 'dialog',
+    'aria-label': '2027년 올해의 소원 보기', disabled: true,
+    onclick: () => { showLatest(); book.showModal(); } }, '소원 보기', total, icon('chevron-right', { size: 16 }));
+  const invite = h('div', { class: 's3-wish-invite' },
+    h('p', null, '방송 채팅에 ', h('b', null, '!소원 부자되게 해주세요')),
+    h('p', null, '시즌에 한 번 · 남긴 방에서 일반 복주머니 5개'),
+    h('p', null, '홈페이지에는 소원 내용만 공개돼요.'));
+  const section = h('section', { class: 's3-wishes', 'aria-labelledby': 's3-wish-title' },
+    h('div', { class: 's3-wish-copy' },
+      h('h2', { id: 's3-wish-title' }, '2027년 올해의 소원'),
+      invite, open),
+    h('div', { class: 's3-wish-note' }, badge, latest));
+  function update(board, ended) {
+    invite.hidden = ended;
+    if (!board) {
+      latest.textContent = '소원을 불러오고 있어요.';
+      return;
+    }
+    const list = Array.isArray(board.wishes) ? board.wishes.filter(t => typeof t === 'string') : [];
+    if (list.length && wishes.length === list.length && wishes.every((t, i) => t === list[i])) return;
+    wishes = list;
+    const count = list.length;
+    badge.textContent = count ? amount(count) + '번째 소원' : '올해의 소원';
+    latest.textContent = count ? list[count - 1] : ended ? '남겨진 소원이 없어요.' : '첫 소원을 기다리고 있어요.';
+    open.disabled = !count;
+    total.textContent = amount(count) + '개';
+    if (book.open) {
+      if (!count) book.close();
+      // 새 글이 와도 읽던 쪽과 스크롤 위치는 유지해요.
+      else if (count > shown.length && shown.every((t, i) => t === list[i])) newer.hidden = false;
+      else showLatest();
+    }
+  }
+  return { section, book, update };
+}
+
 function howToPlay() {
   const guide = h('dialog', { class: 's3-guide', 'aria-labelledby': 's3-guide-title' },
     h('header', null, h('h2', { id: 's3-guide-title' }, '시즌 3 참여 방법'),
@@ -114,6 +184,10 @@ function howToPlay() {
     h('h3', null, '세배하고 복주머니 열기'),
     h('p', null, '채팅에 ', h('b', null, '!세배'), '를 입력하고 ', h('b', null, '!복주머니'), '로 세뱃돈을 받아요.',
       h('br'), '5분에 한 번, 하루 50번까지 세배할 수 있어요.'),
+    h('h3', null, '올해의 소원 남기기'),
+    h('p', null, '채팅에 ', h('b', null, '!소원 부자되게 해주세요'), '처럼 적어요.',
+      h('br'), '시즌에 한 번, 소원을 남긴 방에서 일반 복주머니 5개를 받아요.',
+      h('br'), '홈페이지에는 소원 내용만 공개돼요.'),
     h('h3', null, '드래곤볼 모으기'),
     h('p', null, '세뱃돈 100만 원으로 ', h('b', null, '!황금구매'), '를 해요.',
       h('br'), h('b', null, '!황금복주머니'), '를 열면 우리 방에 드래곤볼이 나올 수 있어요.'),
@@ -146,6 +220,7 @@ function renderBoard(root, app) {
     h('option', { value: 'rank' }, '순위순'), h('option', { value: 'name' }, '이름순'));
   const guide = howToPlay();
   const machine = pinball();
+  const wishes = wishBook();
   const collected = h('span', { class: 's3-total' });
   const panel = h('main', { id: 'main', class: 's3-season', tabindex: '-1' },
     h('div', { class: 's3-banner' },
@@ -168,9 +243,9 @@ function renderBoard(root, app) {
         h('div', { class: 's3-summary' },
           h('h2', { id: 's3-title' }, 'DJ 방 순위', count)),
         h('div', { class: 's3-find' }, h('label', null, icon('search'), input), order)),
-      result, stage, cards,
+      result, stage, cards, wishes.section,
       ilink(app.link({ name: 'home' }), { class: 's3-map' }, icon('chevron-left', { size: 16 }), '시즌2 지도 보기')),
-    guide, machine.cinema);
+    guide, machine.cinema, wishes.book);
   root.replaceChildren(...nightTop(app), panel, siteFoot(app));
 
   let lastStage;
@@ -231,6 +306,7 @@ function renderBoard(root, app) {
     busy = false;
     if (!left) {
       render();
+      wishes.update(board, board?.final || siteNow() >= Date.parse('2027-01-31T00:00:00+09:00'));
       if (board && !failed) machine.update(board.rooms);
       if (!board?.final) timer = setTimeout(refresh, 10000);
     }
