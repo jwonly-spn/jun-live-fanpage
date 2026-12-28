@@ -440,3 +440,23 @@ test('소원 글과 닉네임은 2월 1일 0시에 지우고 다른 기록은 �
   assert.equal(await others(),before);
   assert.equal((await store.s3Board(wipe,end)).rooms[0].balls,7);
 });
+
+test('청취자별 가진 것: 자기 방 것만 물은 차례로 읽고, 아무것도 저장하지 않는다',pg,async()=>{
+  const d=await realDb();
+  Object.assign(d.store,{memberDevices:async l=>l.map(device=>({device,member:'회원-'+device})),ipSalt:async()=>'소금'});
+  let ev=1;const say=(dev,text,t,{user=10,dj=false}={})=>serve(d.store,dev,{event:(ev++).toString(16).padStart(64,'0'),user,text,dj,...(dj?{name:'먼치'+dev}:{})},t,high);
+  const ask=(dev,users,t)=>serve(d.store,dev,{users},t,high);
+  assert.deepEqual(await ask('1',[10],START),{joined:false});
+  await say('1','!시즌3참가',START,{dj:true});await say('2','!시즌3참가',START,{dj:true});
+  await say('1','!세배',START+1000);await say('1','!복주머니 3',START+2000);await say('1','!황금구매 1',START+3000);
+  const dump=async()=>JSON.stringify([await d.rows('select * from kg_s3_room order by id'),await d.rows('select * from kg_s3_wallet'),await d.rows('select * from kg_s3_receipt'),await d.rows('select * from kg_s3_user')]);
+  const before=await dump();
+  assert.deepEqual(await ask('1',[99,10],START+4000),{joined:true,wallets:[null,[2,1,2000000]]});
+  assert.deepEqual((await ask('2',[10],START+4000)).wallets,[null],'다른 방 것은 보이지 않는다');
+  // 하루 지난 황금은 사라지고, 끝난 뒤에는 마지막 날 수에서 멈춘다
+  assert.equal((await ask('1',[10],START+DAY+3000)).wallets[0][1],0);
+  assert.deepEqual((await ask('1',[10],END+DAY-1)).wallets,(await ask('1',[10],END-1)).wallets);
+  assert.equal(await dump(),before);
+  for(const users of [[],'10',null,[0],[-1],[1.5],['10'],Array(151).fill(10)])await assert.rejects(ask('1',users,START+4000),e=>e.status===400);
+  await assert.rejects(serve({...d.store,memberDevices:async()=>[]},'1',{users:[10]},START+4000,high),/회원 연결/);
+});

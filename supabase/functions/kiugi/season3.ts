@@ -98,7 +98,7 @@ const pick = (rows: number[][], rand: Random) => {
   const x = rand() * 1000;
   return rows.find(([cut]) => x < cut)![1];
 };
-function settle(w: Wallet, at: number) {
+export function settle(w: Wallet, at: number) {
   while (w.day < day(at)) {
     w.bags -= draft.loss(w.bags / 10);
     w.day++;

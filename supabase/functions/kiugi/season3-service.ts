@@ -14,6 +14,7 @@ import {
   play,
   presence,
   register,
+  settle,
   START,
 } from "./season3.ts";
 
@@ -26,6 +27,7 @@ type Packet = {
   dj?: boolean;
   name?: string;
   nickname?: string;
+  users?: number[];
 };
 const bad = () => v.fail(400, "시즌3 요청을 확인해 주세요.");
 export async function season3(
@@ -43,6 +45,7 @@ export async function season3(
     p.delivery !== undefined &&
     (typeof p.delivery !== "string" || !/^[a-f0-9-]{36}$/.test(p.delivery))
   ) throw bad();
+  if (p.users !== undefined) return await wallets(store, device, p.users, at);
   const pulse = Object.keys(p).every((k) => k === "delivery");
   if (
     !pulse && (
@@ -59,13 +62,7 @@ export async function season3(
     (!p.dj || typeof p.name !== "string" ||
       !(/^[가-힣a-zA-Z0-9]{1,12}$/u.test(p.name)) || p.name === "DJ")
   ) throw v.fail(400, "DJ가 키우기 이름을 정한 뒤 참가해 주세요.");
-  // 기기 교체 때도 같은 회원의 방. 회원 연결을 확인하지 못하면 새 방을 만들지 않는다.
-  const members = await store.memberDevices([device]);
-  const member = members?.find((m: { device: string }) => m.device === device)
-    ?.member;
-  if (!member) throw v.fail(403, "먼치킨 회원 연결을 확인해 주세요.");
-  const salt = await store.ipSalt();
-  const id = await v.sha256hex([salt, "s3-room", member].join(":"));
+  const { salt, id } = await roomOf(store, device);
   const user = pulse
     ? ""
     : await v.sha256hex([salt, "s3-user", p.user].join(":"));
@@ -149,6 +146,53 @@ export async function season3(
     }
   }
   throw v.fail(503, "시즌3 기록이 밀렸어요. 잠시 뒤에 다시 확인해 주세요.");
+}
+// 기기 교체 때도 같은 회원의 방. 회원 연결을 확인하지 못하면 새 방을 만들지 않는다.
+async function roomOf(store: Store, device: string) {
+  const members = await store.memberDevices([device]);
+  const member = members?.find((m: { device: string }) => m.device === device)
+    ?.member;
+  if (!member) throw v.fail(403, "먼치킨 회원 연결을 확인해 주세요.");
+  const salt = await store.ipSalt();
+  return {
+    salt,
+    id: await v.sha256hex([salt, "s3-room", member].join(":")) as string,
+  };
+}
+// DJ 화면의 청취자별 가진 것. 자기 방 것만 읽고 아무것도 저장하지 않는다(접속·폭탄도 그대로).
+// 답은 물은 차례 그대로 [일반 복주머니, 황금 복주머니, 세뱃돈], 기록이 없으면 null.
+const PEOPLE_MAX = 150;
+async function wallets(
+  store: Store,
+  device: string,
+  users: unknown,
+  at: number,
+) {
+  if (
+    !Array.isArray(users) || !users.length || users.length > PEOPLE_MAX ||
+    !users.every((n) => Number.isSafeInteger(n) && n > 0)
+  ) throw bad();
+  const { salt, id } = await roomOf(store, device);
+  const read: Read = await store.s3Read(null, id, "", true);
+  if (!read.room) return { joined: false };
+  // 시즌이 끝난 뒤에는 마지막 순간의 수를 보여 준다.
+  const now = Math.min(Math.max(at, read.room.at), END - 1);
+  const rows = new Map(read.wallets.map((w) => [w.user_id, w]));
+  return {
+    joined: true,
+    wallets: await Promise.all(users.map(async (n) => {
+      const row = rows.get(await v.sha256hex([salt, "s3-user", n].join(":")));
+      if (!row) return null;
+      const w = {
+        day: row.day,
+        bags: row.bags,
+        gold: [...row.gold],
+        money: row.money,
+      };
+      settle(w, now);
+      return [w.bags, w.gold.length, w.money];
+    })),
+  };
 }
 const taken = () =>
   v.fail(409, "이미 참가한 이름이에요. 다른 이름을 골라 주세요.");
