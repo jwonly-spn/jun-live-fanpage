@@ -8,7 +8,7 @@ import { h, icon, toast, copyText, lines } from '../lib/dom.js';
 export const BRAND = '스푼 DJ 키우기';
 export const SEASON_TITLE = '몬스터 영토전';
 export const UNOFFICIAL = '스푼 공식 서비스가 아니에요';
-export const DISCLAIMER = '스푼 DJ 키우기는 먼치킨을 쓰는 DJ 방송들의 몬스터 영토전 지도와 청취자가 키운 몬스터를 모아 보는 비공식 팬 사이트예요. 스푼(Spoon)이 만든 서비스가 아니고, 스푼과 제휴 관계도 아니에요.';
+export const DISCLAIMER = '스푼 DJ 키우기는 먼치킨을 쓰는 DJ 방송들의 드래곤볼 순위와 청취자가 남긴 소원을 모아 보는 비공식 팬 사이트예요. 스푼(Spoon)이 만든 서비스가 아니고, 스푼과 제휴 관계도 아니에요.';
 
 // 사이트 안 링크(app.js가 가로채서 새로고침 없이 이동)
 export function ilink(href, props, ...children) {
