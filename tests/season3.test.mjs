@@ -464,15 +464,15 @@ test('청취자별 가진 것: 자기 방 것만 물은 차례로 읽고, 아무
 test('청취자마다 모은 드래곤볼: !아이템에 나오고, 방 구슬이 줄거나 다른 사람이 찾아도 그대로',()=>{
   const g=setup();chat(g,'!아이템');chat(g,'!아이템',mid,'a','v');
   const r=g.rooms.a,gold=(user,n)=>{r.people[user].gold=Array(n).fill(g.at+DAY);};
-  assert.match(chat(g,'!아이템').text,/\n내가 모은 드래곤볼 0개$/);
+  assert.match(chat(g,'!아이템').text,/\n내가 모은 드래곤볼 0개\n/);
   gold('u',3);chat(g,'!황금복주머니 2',zero);chat(g,'!황금복주머니',high);
   gold('v',1);chat(g,'!황금복주머니',zero,'a','v');
   gold('u',1);chat(g,'!황금복주머니',zero);
   assert.equal(r.balls,4);
-  assert.match(chat(g,'!아이템').text,/드래곤볼 3개$/);assert.match(chat(g,'!아이템',mid,'a','v').text,/드래곤볼 1개$/);
-  assert.match(chat(g,'!아이템',mid,'b').text,/드래곤볼 0개$/,'방마다 따로 센다');
+  assert.match(chat(g,'!아이템').text,/드래곤볼 3개\n/);assert.match(chat(g,'!아이템',mid,'a','v').text,/드래곤볼 1개\n/);
+  assert.match(chat(g,'!아이템',mid,'b').text,/드래곤볼 0개\n/,'방마다 따로 센다');
   live(g,'a');drop(g);chat(g,'!고');advance(g,g.at+2*M,zero);
-  assert.equal(r.balls,3);assert.match(chat(g,'!아이템').text,/드래곤볼 3개$/);
+  assert.equal(r.balls,3);assert.match(chat(g,'!아이템').text,/드래곤볼 3개\n/);
 });
 
 test('모은 드래곤볼은 저장했다 읽어도 남고, 같은 채팅이 두 번 와도 한 번만 센다',pg,async()=>{
@@ -483,7 +483,7 @@ test('모은 드래곤볼은 저장했다 읽어도 남고, 같은 채팅이 두
   await say(1,'!시즌3참가',START,high,true);await say(2,'!세배',START+1000);await say(3,'!복주머니',START+2000);await say(4,'!황금구매 2',START+3000);
   assert.equal((await say(5,'!황금복주머니',START+4000,zero)).answer.found,2);
   assert.equal((await say(5,'!황금복주머니',START+4500,zero)).duplicate,true);
-  assert.match((await say(6,'!아이템',START+5000)).answer.text,/드래곤볼 2개$/);
+  assert.match((await say(6,'!아이템',START+5000)).answer.text,/드래곤볼 2개\n/);
   await serve(d.store,'1',{},START+6000,high);
   assert.equal((await serve(d.store,'1',{users:[10]},START+7000,high)).wallets[0][3],2);
   // 이 수가 없던 때 저장한 방도 0개로 읽는다
@@ -498,4 +498,19 @@ test('채팅 답과 알림은 한 줄에 한 문장이다',async()=>{
     const src=readFileSync(new URL('../supabase/functions/kiugi/'+f,import.meta.url),'utf8').split(/\r?\n/).filter(l=>!/^\s*\/\//.test(l)&&!/throw v\.fail/.test(l)&&/[가-힣]/.test(l)).join('\n');
     assert.deepEqual(src.match(/[^\n]*[가-힣%}][.!?] +[^\s}:?)=&|][^\n]*/g)||[],[],f);
   }
+});
+
+test('세배 → 복주머니 → 아이템 → 황금구매 답 끝에 다음 명령을 알려 주고, 다른 답에는 붙이지 않는다',()=>{
+  const g=setup(),last=t=>chat(g,t).text.split('\n').at(-1);
+  assert.equal(last('!세배'),'이제 !복주머니를 쳐 보세요.');
+  assert.equal(last('!복주머니'),'!아이템으로 얼마 있는지 볼 수 있어요.');
+  assert.match(chat(g,'!아이템').text,/\n100만 원이 있으면 !황금구매로 황금 복주머니를 살 수 있어요\.$/);
+  g.rooms.a.people.u.money=2000000;
+  assert.equal(last('!황금구매 2'),'!황금복주머니로 열 수 있어요.');
+  // 살 돈이나 열 것이 없는 답 · 기다리라는 답 · 황금 결과 · 키우기는 그대로다
+  assert.equal(chat(g,'!황금구매').text,'세뱃돈이 부족해요.\n황금 한 개에 100만 원이에요.');
+  assert.match(last('!복주머니'),/지금 열 수 있는 일반 복주머니는 0개예요\.$/);
+  assert.match(last('!세배'),/초 뒤에 다시 세배할 수 있어요\.$/);
+  assert.equal(last('!황금복주머니'),'이번에는 드래곤볼이 없어요.');
+  assert.equal(last('!키우기'),'다른 방 현황은 키우기.com에서 볼 수 있어요.');
 });

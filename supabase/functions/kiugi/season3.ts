@@ -210,7 +210,9 @@ export function play(g: Game, id: string, c: Chat, rand: Random): Answer {
       text:
         `일반 복주머니 ${w.bags}개\n황금 복주머니 ${w.gold.length}개\n세뱃돈 ${
           fmt(w.money)
-        }원\n내가 모은 드래곤볼 ${fmt(findsOf(r, user))}개`,
+        }원\n내가 모은 드래곤볼 ${
+          fmt(findsOf(r, user))
+        }개\n100만 원이 있으면 !황금구매로 황금 복주머니를 살 수 있어요.`,
     };
   }
   if (cmd === "세배") {
@@ -240,7 +242,7 @@ export function play(g: Game, id: string, c: Chat, rand: Random): Answer {
     return {
       text: `오늘 ${b.count}/50회\n일반 복주머니 ${n}개${
         gold ? "와 황금 복주머니 1개" : ""
-      }를 받았어요.`,
+      }를 받았어요.\n이제 !복주머니를 쳐 보세요.`,
     };
   }
   if (cmd === "황금구매") {
@@ -253,7 +255,7 @@ export function play(g: Game, id: string, c: Chat, rand: Random): Answer {
     return {
       text: `황금 복주머니 ${n}개를 샀어요.\n남은 세뱃돈은 ${
         fmt(w.money)
-      }원이에요.`,
+      }원이에요.\n!황금복주머니로 열 수 있어요.`,
     };
   }
   const ordinary = cmd === "복주머니",
@@ -274,7 +276,7 @@ export function play(g: Game, id: string, c: Chat, rand: Random): Answer {
     return {
       text: `일반 ${n}개에서 ${fmt(money)}원이 나왔어요.\n세뱃돈은 총 ${
         fmt(w.money)
-      }원이에요.`,
+      }원이에요.\n!아이템으로 얼마 있는지 볼 수 있어요.`,
     };
   }
   w.gold.splice(0, n);
