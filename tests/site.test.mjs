@@ -96,7 +96,7 @@ test('index.html = 404.html(SPA) · 보안 규칙 · 사이트 이름 "스푼 DJ
   const index = await text('index.html');
   assert.equal(await text('404.html'), index);
   assert.match(index, /<html lang="ko">/, '<html> 에 클래스 없음(예고 s2-teaser · 시즌 1 할로윈 클래스 없음)');
-  assert.match(index, /<title>키우기 시즌 2 · 몬스터 영토전 \| 스푼 DJ 키우기<\/title>/);
+  assert.match(index, /<title>키우기 시즌 3 · 드래곤볼 모으기 \| 스푼 DJ 키우기<\/title>/);
   assert.match(index, /스푼 공식 서비스가 아니에요/, '검색 설명에도 비공식');
   assert.match(index, /script-src 'self' 'sha256-[A-Za-z0-9+/=]+';/, '글로 적은 스크립트는 import map 하나만(2026-12-01 맨 위 작은 스크립트를 걷어냄)'); assert.match(index, /connect-src 'self' https:\/\/aksegkhhugqvvaidgvro\.supabase\.co/);
   assert.match(index, /img-src 'self' data:;/, '그림은 이 사이트 것만(몬스터·지도 그림 docs/)');
@@ -162,17 +162,17 @@ test('공유·검색용 머리 정보: 파비콘 · 테마 색 · 공통 미리�
   assert.match(index, /<link rel="icon" href="\/favicon\.ico">/);
   assert.equal(meta('name', 'theme-color'), '#1c1e20', '시즌 2 전황판 기본 바탕색(2026-12-01)');
   assert.equal(meta('property', 'og:site_name'), '스푼 DJ 키우기');
-  assert.match(meta('property', 'og:title'), /몬스터 영토전/);
+  assert.match(meta('property', 'og:title'), /시즌 3 · 드래곤볼 모으기/);
   assert.match(meta('property', 'og:description'), /비공식 팬 사이트.*스푼 공식 서비스가 아니에요/, '미리보기 글에도 비공식');
   assert.equal(meta('name', 'twitter:card'), 'summary_large_image');
   assert.deepEqual([meta('property', 'og:image:width'), meta('property', 'og:image:height')], ['1200', '630']);
   const { SITE } = await import('../supabase/functions/kiugi/handler.ts');
   assert.equal(SITE, 'https://xn--ok0bp87bn6g.com/');
-  // 2026-12-01 예고를 걷어내며 미리보기 그림을 COMING SOON(teaser/og.png)에서 지도 그림(og.png)으로
-  assert.equal(meta('property', 'og:image'), 'https://www.xn--ok0bp87bn6g.com/og.png', 'CNAME 과 같은 www 주소(2026-11-21)');
-  assert.equal(meta('property', 'og:image:alt'), '키우기 시즌 2 몬스터 영토전 — DJ 땅을 물감으로 칠한 그림 지도와 비공식 팬 사이트 안내', '그림 설명도 지도 그림에 맞게');
+  // 2026-12-01 예고를 걷어내며 미리보기 그림을 COMING SOON(teaser/og.png)에서 지도 그림(og.png)으로, 2027-01-01 시즌 3 그림(og-s3.png)으로
+  assert.equal(meta('property', 'og:image'), 'https://www.xn--ok0bp87bn6g.com/og-s3.png', 'CNAME 과 같은 www 주소(2026-11-21)');
+  assert.equal(meta('property', 'og:image:alt'), '키우기 시즌 3 드래곤볼 모으기 — 달밤 아래 나전함과 비공식 팬 사이트 안내', '그림 설명도 그림에 맞게');
   assert.equal((await text('CNAME')).trim(), 'www.xn--ok0bp87bn6g.com');
-  for (const name of ['og.png']) {
+  for (const name of ['og.png', 'og-s3.png']) {
     const png = await readFile(docs + name);
     assert.equal(png.toString('ascii', 1, 4), 'PNG', name);
     assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 630], name);
@@ -270,7 +270,7 @@ test('시작점(app.js) = 시즌 2 길잡이: 화면 모듈은 그 주소에 갈
   assert.equal(computeBase('/app.js'), '/', '시작점 주소로 BASE 를 센다(예전 s2-app.js 와 같은 자리)');
 });
 
-test('검색·공유용 글(meta)은 시즌 2 기간 내내 맞는 말 · 예고 말 없음 · 미리보기 그림은 지도 그림(og.png)', async () => {
+test('검색·공유용 글(meta)은 시즌 3 기간 내내 맞는 말 · 예고 말 없음 · 미리보기 그림은 시즌 3 그림(og-s3.png)', async () => {
   const html = await text('index.html');
   const meta = (attr, name) => new RegExp(`<meta ${attr}="${name.replace(/[.:]/g, '\\$&')}" content="([^"]*)">`).exec(html)?.[1];
   const words = [meta('name', 'description'), meta('property', 'og:title'), meta('property', 'og:description'), meta('property', 'og:image:alt'), /<title>([^<]*)<\/title>/.exec(html)[1], /<noscript>([\s\S]*?)<\/noscript>/.exec(html)[1]];
@@ -278,9 +278,9 @@ test('검색·공유용 글(meta)은 시즌 2 기간 내내 맞는 말 · 예고
     assert.ok(w && w.length > 0);
     assert.doesNotMatch(w, /COMING SOON|곧 시작|시작됐어요|시작했어요|카운트다운|예고|진행 중|지금 열렸/, w);
   }
-  assert.match(meta('name', 'description'), /2026년 12월 1일 0시~12월 31일/);
-  assert.match(meta('property', 'og:description'), /2026년 12월 1일 0시부터 12월 31일까지/);
-  assert.equal(meta('property', 'og:image'), 'https://www.xn--ok0bp87bn6g.com/og.png');
+  assert.match(meta('name', 'description'), /2027년 1월 1일 0시~1월 31일 0시/);
+  assert.match(meta('property', 'og:description'), /1월 31일 0시까지/);
+  assert.equal(meta('property', 'og:image'), 'https://www.xn--ok0bp87bn6g.com/og-s3.png');
   assert.doesNotMatch(html, /teaser|s2-teaser|kg_s2_(open|go)|1796050800000/, '예고 그림·클래스·날짜 갈래 흔적 없음');
 });
 

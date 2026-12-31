@@ -1,4 +1,4 @@
-// 공유 미리보기 그림 만들기(2026-10-20): tools/og-image/og.html 을 숨은 창(화면 밖 그리기)에서 1200x630 으로 찍어 docs/og.png 로 둔다.
+// 공유 미리보기 그림 만들기(2026-10-20): tools/og-image/og.html 을 숨은 창(화면 밖 그리기)에서 1200x630 으로 찍어 docs/og-s3.png 로 둔다.
 //  카카오톡·디스코드 등에 키우기.com 링크를 붙였을 때 보이는 그림(index.html·404.html 의 og:image). 캔버스로 합성하지 않고 글·그림을 HTML 그대로 찍는다.
 //  글꼴은 이 PC 의 Noto Sans KR(없으면 맑은 고딕) — 인터넷에서 받지 않는다. 그림을 바꾸려면 og.html·chars/ 를 고친 뒤 다시 돌린다(예: 시즌이 바뀔 때).
 // 쓰는 법: <electron.exe> tools/og-image/render.cjs
@@ -7,7 +7,7 @@
 const { app, BrowserWindow, dialog } = require('electron');
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
 
-const out = path.join(__dirname, '..', '..', 'docs', 'og.png');
+const out = path.join(__dirname, '..', '..', 'docs', 'og-s3.png');
 const logFile = path.join(os.tmpdir(), 'kiugi-og-image.log');
 fs.writeFileSync(logFile, '');
 const log = (m) => fs.appendFileSync(logFile, new Date().toISOString() + ' ' + m + '\n');
