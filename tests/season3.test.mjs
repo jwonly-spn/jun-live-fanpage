@@ -352,7 +352,7 @@ test('폭탄이 다른 방으로 넘어가 판정되고, 결과와 피해가 방
     await w.say('2','!고',START+71*M,{user:2});
     await onAir(w,['1','2'],START+71*M+1000,START+73*M,zero,see);
     assert.equal(results[2].at(-1).kind,1);
-    assert.match(notes[2].join(' '),/20%/);assert.match(notes[1].join(' '),/먼치2 방에서 고를 골라 폭탄이 터졌어요. 남은 폭탄은 0개/);
+    assert.match(notes[2].join(' '),/20%/);assert.match(notes[1].join(' '),/먼치2 방에서 고를 골라 폭탄이 터졌어요\.\n남은 폭탄은 0개/);
     const after=await w.rows('select r.name,r.balls,w.money::int as money from public.kg_s3_wallet w join public.kg_s3_room r on r.id=w.room order by r.name');
     assert.deepEqual(after,[{name:'먼치1',balls:0,money:1000000},{name:'먼치2',balls:-1,money:800000}]);
   }finally{await w.db.close()}
@@ -439,4 +439,78 @@ test('소원 글과 닉네임은 2월 1일 0시에 지우고 다른 기록은 �
   assert.equal(await wishes(),0);
   assert.equal(await others(),before);
   assert.equal((await store.s3Board(wipe,end)).rooms[0].balls,7);
+});
+
+test('청취자별 가진 것: 자기 방 것만 물은 차례로 읽고, 아무것도 저장하지 않는다',pg,async()=>{
+  const d=await realDb();
+  Object.assign(d.store,{memberDevices:async l=>l.map(device=>({device,member:'회원-'+device})),ipSalt:async()=>'소금'});
+  let ev=1;const say=(dev,text,t,{user=10,dj=false}={})=>serve(d.store,dev,{event:(ev++).toString(16).padStart(64,'0'),user,text,dj,...(dj?{name:'먼치'+dev}:{})},t,high);
+  const ask=(dev,users,t)=>serve(d.store,dev,{users},t,high);
+  assert.deepEqual(await ask('1',[10],START),{joined:false});
+  await say('1','!시즌3참가',START,{dj:true});await say('2','!시즌3참가',START,{dj:true});
+  await say('1','!세배',START+1000);await say('1','!복주머니 3',START+2000);await say('1','!황금구매 1',START+3000);
+  const dump=async()=>JSON.stringify([await d.rows('select * from kg_s3_room order by id'),await d.rows('select * from kg_s3_wallet'),await d.rows('select * from kg_s3_receipt'),await d.rows('select * from kg_s3_user')]);
+  const before=await dump();
+  assert.deepEqual(await ask('1',[99,10],START+4000),{joined:true,wallets:[null,[2,1,2000000,0]]});
+  assert.deepEqual((await ask('2',[10],START+4000)).wallets,[null],'다른 방 것은 보이지 않는다');
+  // 하루 지난 황금은 사라지고, 끝난 뒤에는 마지막 날 수에서 멈춘다
+  assert.equal((await ask('1',[10],START+DAY+3000)).wallets[0][1],0);
+  assert.deepEqual((await ask('1',[10],END+DAY-1)).wallets,(await ask('1',[10],END-1)).wallets);
+  assert.equal(await dump(),before);
+  for(const users of [[],'10',null,[0],[-1],[1.5],['10'],Array(151).fill(10)])await assert.rejects(ask('1',users,START+4000),e=>e.status===400);
+  await assert.rejects(serve({...d.store,memberDevices:async()=>[]},'1',{users:[10]},START+4000,high),/회원 연결/);
+});
+
+test('청취자마다 모은 드래곤볼: !아이템에 나오고, 방 구슬이 줄거나 다른 사람이 찾아도 그대로',()=>{
+  const g=setup();chat(g,'!아이템');chat(g,'!아이템',mid,'a','v');
+  const r=g.rooms.a,gold=(user,n)=>{r.people[user].gold=Array(n).fill(g.at+DAY);};
+  assert.match(chat(g,'!아이템').text,/\n내가 모은 드래곤볼 0개\n/);
+  gold('u',3);chat(g,'!황금복주머니 2',zero);chat(g,'!황금복주머니',high);
+  gold('v',1);chat(g,'!황금복주머니',zero,'a','v');
+  gold('u',1);chat(g,'!황금복주머니',zero);
+  assert.equal(r.balls,4);
+  assert.match(chat(g,'!아이템').text,/드래곤볼 3개\n/);assert.match(chat(g,'!아이템',mid,'a','v').text,/드래곤볼 1개\n/);
+  assert.match(chat(g,'!아이템',mid,'b').text,/드래곤볼 0개\n/,'방마다 따로 센다');
+  live(g,'a');drop(g);chat(g,'!고');advance(g,g.at+2*M,zero);
+  assert.equal(r.balls,3);assert.match(chat(g,'!아이템').text,/드래곤볼 3개\n/);
+});
+
+test('모은 드래곤볼은 저장했다 읽어도 남고, 같은 채팅이 두 번 와도 한 번만 센다',pg,async()=>{
+  const d=await realDb();
+  Object.assign(d.store,{memberDevices:async l=>l.map(device=>({device,member:'회원-'+device})),ipSalt:async()=>'소금'});
+  const id=n=>n.toString(16).padStart(64,'0');
+  const say=(n,text,t,rand=high,dj=false)=>serve(d.store,'1',{event:id(n),user:10,text,dj,...(dj?{name:'먼치'}:{})},t,rand);
+  await say(1,'!시즌3참가',START,high,true);await say(2,'!세배',START+1000);await say(3,'!복주머니',START+2000);await say(4,'!황금구매 2',START+3000);
+  assert.equal((await say(5,'!황금복주머니',START+4000,zero)).answer.found,2);
+  assert.equal((await say(5,'!황금복주머니',START+4500,zero)).duplicate,true);
+  assert.match((await say(6,'!아이템',START+5000)).answer.text,/드래곤볼 2개\n/);
+  await serve(d.store,'1',{},START+6000,high);
+  assert.equal((await serve(d.store,'1',{users:[10]},START+7000,high)).wallets[0][3],2);
+  // 이 수가 없던 때 저장한 방도 0개로 읽는다
+  await d.rows("update kg_s3_room set state = state #- '{play,finds}' returning id");
+  assert.equal((await serve(d.store,'1',{users:[10]},START+8000,high)).wallets[0][3],0);
+});
+
+// 2027-01-01 지원 님 "줄바꿈 하랬지": 채팅 답은 한 줄에 한 가지예요. 새 글을 더해도 여기서 걸려요.
+// (throw v.fail 은 운영자 화면과 기록에만 나오는 글이라 빼요.)
+test('채팅 답과 알림은 한 줄에 한 문장이다',async()=>{
+  for(const f of ['season3.ts','season3-service.ts']){
+    const src=readFileSync(new URL('../supabase/functions/kiugi/'+f,import.meta.url),'utf8').split(/\r?\n/).filter(l=>!/^\s*\/\//.test(l)&&!/throw v\.fail/.test(l)&&/[가-힣]/.test(l)).join('\n');
+    assert.deepEqual(src.match(/[^\n]*[가-힣%}][.!?] +[^\s}:?)=&|][^\n]*/g)||[],[],f);
+  }
+});
+
+test('세배 → 복주머니 → 아이템 → 황금구매 답 끝에 다음 명령을 알려 주고, 다른 답에는 붙이지 않는다',()=>{
+  const g=setup(),last=t=>chat(g,t).text.split('\n').at(-1);
+  assert.equal(last('!세배'),'이제 !복주머니를 쳐 보세요.');
+  assert.equal(last('!복주머니'),'!아이템으로 얼마 있는지 볼 수 있어요.');
+  assert.match(chat(g,'!아이템').text,/\n100만 원이 있으면 !황금구매로 황금 복주머니를 살 수 있어요\.$/);
+  g.rooms.a.people.u.money=2000000;
+  assert.equal(last('!황금구매 2'),'!황금복주머니로 열 수 있어요.');
+  // 살 돈이나 열 것이 없는 답 · 기다리라는 답 · 황금 결과 · 키우기는 그대로다
+  assert.equal(chat(g,'!황금구매').text,'세뱃돈이 부족해요.\n황금 한 개에 100만 원이에요.');
+  assert.match(last('!복주머니'),/지금 열 수 있는 일반 복주머니는 0개예요\.$/);
+  assert.match(last('!세배'),/초 뒤에 다시 세배할 수 있어요\.$/);
+  assert.equal(last('!황금복주머니'),'이번에는 드래곤볼이 없어요.');
+  assert.equal(last('!키우기'),'다른 방 현황은 키우기.com에서 볼 수 있어요.');
 });
