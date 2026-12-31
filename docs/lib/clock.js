@@ -1,4 +1,4 @@
-// 맞춘 시계(2026-11-21): 방문자 기기 시계가 틀려도 시즌 2 첫 화면의 "남은 날"·"끝났어요" 글이 맞게 — 서버 시각과의 차이(밀리초)를 더한 지금.
+// 맞춘 시계(2026-11-21): 방문자 기기 시계가 틀려도 시즌 3 현황의 시작·마감 글이 맞게 — 서버 시각과의 차이(밀리초)를 더한 지금.
 //  서버 시각 = 이 사이트 서버가 답에 실어 주는 Date 머리글(notice.json 을 HEAD 로 한 번, 기억해 둔 답은 쓰지 않음 — 키우기 서버 함수를 깨우지 않는다).
 //  시작점(app.js)이 화면을 그리는 것과 따로(기다리지 않고) syncClock 으로 묻는다. 물은 차이는 이 창 저장소(kg_s2_skew)에 적어 두고 이 창에서는 다시 묻지 않는다.
 //  서버에 못 닿으면(2.5초 안에 답이 없거나 머리글이 없으면) 0 — 기기 시계 그대로.
@@ -9,8 +9,6 @@ export const SKEW_KEY = 'kg_s2_skew';
 export const CLOCK_FILE = 'notice.json', CLOCK_TIMEOUT_MS = 2500;
 export function setSkew(ms) { const n = Number(ms); skew = Number.isFinite(n) ? n : 0; return skew; }
 export const siteNow = () => Date.now() + skew;
-// 시즌 3 시작(앱 · 게임 서버와 같은 때). 키우기.com 첫 화면도 이때 저절로 시즌 3 현황으로 바뀐다.
-export const S3_START = Date.parse('2027-01-01T00:00:00+09:00');
 
 const get = (storage, key) => { try { return storage?.getItem?.(key) ?? null; } catch { return null; } };
 const set = (storage, key, value) => { try { storage?.setItem?.(key, value); } catch { /* 막힌 저장소: 이번에만 */ } };

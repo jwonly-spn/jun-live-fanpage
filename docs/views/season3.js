@@ -3,7 +3,7 @@ import { pinball } from './season3-pinball.js';
 import { siteNow } from '../lib/clock.js';
 import { kiugiApi } from '../api.js';
 import { h, icon } from '../lib/dom.js';
-import { BRAND, nightTop, siteFoot, ilink } from './common.js';
+import { BRAND, nightTop, siteFoot } from './common.js';
 
 const clues = [
   ['첫인사', '우리 방 채팅창에 새해 인사를 건넬 때,', '맨 앞에 느낌표 하나를 잊지 마세요.'],
@@ -75,8 +75,7 @@ export function renderSeason3(root, app) {
         h('img', { src: app.base + 's3/najeon.webp', width: '1260', height: '750',
           alt: '자개 학 한 쌍과 붉은 매듭으로 장식한 닫힌 나전함' }),
         h('span', { class: 's3-shimmer', 'aria-hidden': 'true' })),
-      h('div', { class: 's3-story' }, intro, details),
-      ilink(app.link({ name: 'home' }), { class: 's3-return' }, '시즌2 지도로 돌아가기')));
+      h('div', { class: 's3-story' }, intro, details)));
   root.replaceChildren(...nightTop(app), main, siteFoot(app));
 }
 
@@ -315,8 +314,7 @@ function renderBoard(root, app) {
         h('div', { class: 's3-summary' },
           h('h2', { id: 's3-title' }, 'DJ 방 순위', count)),
         h('div', { class: 's3-find' }, h('label', null, icon('search'), input), order)),
-      result, stage, cards, wishes.section,
-      ilink(app.link({ name: 'home' }), { class: 's3-map' }, icon('chevron-left', { size: 16 }), '시즌2 지도 보기')),
+      result, stage, cards, wishes.section),
     guide, machine.cinema, wishes.book);
   root.replaceChildren(...nightTop(app), panel, siteFoot(app));
 

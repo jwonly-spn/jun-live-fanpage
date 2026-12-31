@@ -1,11 +1,10 @@
-// 서버 시각에 맞춘 시계(docs/lib/clock.js — 시즌 2 첫 화면의 "남은 날"·"끝났어요").
+// 서버 시각에 맞춘 시계(docs/lib/clock.js — 시즌 3 현황의 시작·마감 글).
 //  2026-11-21 날짜 갈래 시험(launch.test.mjs)에서 시계 쪽만 남겼다 — 2026-12-01 예고를 걷어내며 예고/시즌 2 를 고르는 시험은 지웠다.
 //  진짜 오늘 날짜에 기대지 않는다(시계·서버 답·저장소를 모두 지어내 넘긴다).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { SKEW_KEY, CLOCK_FILE, setSkew, siteNow, parseServerDate, askClock, syncClock } from '../docs/lib/clock.js';
-import { S2_START, S2_END, seasonClock, clockText } from '../docs/lib/map-core.js';
 
 const text = (name) => readFile(new URL('../docs/' + name, import.meta.url), 'utf8');
 const kst = (s) => Date.parse(s + '+09:00');
@@ -15,10 +14,7 @@ const server = (serverNow, log = []) => async (url, opts) => { log.push({ url, o
 const store = (data = {}) => ({ data, getItem: (k) => (k in data ? data[k] : null), setItem: (k, v) => { data[k] = String(v); } });
 const ASK = 'https://example.invalid/notice.json';
 
-test('시즌 2 시각: 2026-12-01 00:00 ~ 12-31 23:59:59 한국 시각 · 서버 시각을 물을 파일이 있다', async () => {
-  assert.equal(S2_START, Date.parse('2026-12-01T00:00:00+09:00'));
-  assert.equal(S2_START, 1796050800000);
-  assert.equal(S2_END, Date.parse('2026-12-31T23:59:59+09:00'));
+test('서버 시각을 물을 파일이 있다', async () => {
   assert.equal(CLOCK_FILE, 'notice.json');
   assert.ok((await text(CLOCK_FILE)).length > 0);
 });
@@ -44,7 +40,7 @@ test('서버에 못 닿으면 차이 0(기기 시계 그대로) — 못 닿음 �
     assert.deepEqual(await askClock({ fetchFn, url: ASK, now: () => MID, timeoutMs: 20 }), { offset: 0, source: 'local' }, name);
   }
   assert.deepEqual(await askClock({ fetchFn: null, url: ASK }), { offset: 0, source: 'local' });
-  assert.equal(parseServerDate('Mon, 30 Nov 2026 15:00:00 GMT'), S2_START + 500, '초 단위로 잘린 머리글은 가운데(0.5초)로 본다');
+  assert.equal(parseServerDate('Mon, 30 Nov 2026 15:00:00 GMT'), Date.parse('2026-12-01T00:00:00+09:00') + 500, '초 단위로 잘린 머리글은 가운데(0.5초)로 본다');
   assert.equal(parseServerDate(''), null); assert.equal(parseServerDate(null), null);
 });
 
@@ -80,24 +76,22 @@ test('시계 맞추기(syncClock): 서버가 답하면 차이를 이 창 저장�
   } finally { Date.now = realNow; setSkew(0); }
 });
 
-test('맞춘 시계로 "남은 날": 기기 시계가 틀려도 서버 시각대로(마지막 날 밤에 기기 시계가 5분 빠르면 "끝났어요"가 아니다)', () => {
+test('맞춘 시계: 기기 시계가 틀려도 서버 시각대로(기기 시계가 5분 빠르면 5분을 뺀다) · 깨진 값은 0', () => {
   const realNow = Date.now;
   try {
-    Date.now = () => LAST + 5 * 60e3; // 기기는 벌써 1월 1일 0:04
+    Date.now = () => LAST + 5 * 60e3;
     setSkew(-5 * 60e3);
-    assert.equal(seasonClock(null, siteNow()).state, 'during');
-    assert.equal(clockText(seasonClock(null, siteNow())), '오늘이 마지막 날이에요 · 밤 11시 59분에 끝나요');
-    assert.equal(seasonClock(null, Date.now()).state, 'ended', '(기기 시계 그대로면 "끝났어요"로 보였을 것)');
+    assert.equal(siteNow(), LAST);
     assert.equal(setSkew('깨진 값'), 0); assert.equal(setSkew(null), 0);
     assert.equal(siteNow(), Date.now());
   } finally { Date.now = realNow; setSkew(0); }
 });
 
-test('시작점(app.js)이 시계를 맞춘다: 화면 그리기와 따로(기다리지 않음) · 이 창 저장소 · 첫 화면이 맞춘 시계를 쓴다', async () => {
+test('시작점(app.js)이 시계를 맞춘다: 화면 그리기와 따로(기다리지 않음) · 이 창 저장소 · 시즌 3 화면이 맞춘 시계를 쓴다', async () => {
   const app = await text('app.js');
-  assert.match(app, /^import \{ syncClock, siteNow, S3_START \} from '\.\/lib\/clock\.js';$/m);
-  assert.match(app, /syncClock\(\{ url: new URL\('\.\/notice\.json', import\.meta\.url\)\.href, session \}\)\.catch\(\(\) => \{\}\)\.then\(\(\) => checkFront\(\)\);/);
+  assert.match(app, /^import \{ syncClock \} from '\.\/lib\/clock\.js';$/m);
+  assert.match(app, /syncClock\(\{ url: new URL\('\.\/notice\.json', import\.meta\.url\)\.href, session \}\)\.catch\(\(\) => \{\}\);/);
   assert.doesNotMatch(app, /await syncClock/, '시계를 기다리지 않고 바로 그린다');
   assert.match(app, /try \{ return window\.sessionStorage; \} catch \{ return null; \}/, '막힌 저장소에서도 멈추지 않는다');
-  assert.match(await text('views/home.js'), /map\.updatedAt : siteNow\(\), c = seasonClock\(map, now\)/);
+  assert.match(await text('views/season3.js'), /^import \{ siteNow \} from '\.\.\/lib\/clock\.js';$/m, '시즌 3 화면이 맞춘 시계를 쓴다');
 });

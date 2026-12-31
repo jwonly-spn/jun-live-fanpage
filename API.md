@@ -1,5 +1,24 @@
 # 먼치킨 키우기 사이트 — 설계서 (API 계약)
 
+## 2027-01-01 끝난 시즌 2 걷어냄
+
+사이트 화면은 시즌 3 현황 하나예요(지난 주소는 첫 화면으로 — `README.md`). 서버 함수 `kiugi`의 시즌 1·2 요청은 **데이터베이스를 쓰지 않고**(한도·요청 번호 표에도) 정해 둔 답만 줘요. 옛 판 먼치킨·옛 사이트 화면이 계속 보내도 500 이 나지 않고, 되풀이해 다시 보내지 않게 고른 답이에요. 아래 "바뀐 것"의 시즌 1·2 설명은 지난 기록이에요.
+
+| 요청 | 답 | 까닭 |
+|---|---|---|
+| `POST app` action `upload` | 200 `{ok:true, closed:true, enabled, slug, url}` — 저장 안 함 | 옛 먼치킨(`kiugi-fanpage.cjs`)은 200 이 아니거나 올리기에 주소가 없으면 1분→30분 간격으로 끝없이 다시 보내요. 주소는 그 기기의 예전 주소(kg_pages 한 줄 읽기), 없으면 기기 번호로 만든 늘 같은 값(저장 안 함). 끄기(`enabled:false`)는 주소가 없으면 null |
+| `POST app` action `fight-appear`·`fight-join`·`fight`·`fight-land`·`fight-drop` | 410 `{error:"키우기 시즌 2가 끝나서 보스전 보기는 더 올리지 않아요.", closed:true}` | 옛 먼치킨(`kiugi-fight.cjs` stopsFight)은 408·429 말고 4xx 면 그 판 올리기를 멈춰요(5xx·408·429 는 다시 보내고, 200 은 다음 단계를 계속 보내요) |
+| `GET fights`(`?slug=`) | 200 `{now, fights:[]}` | 옛 화면의 "지금 보스전이 없어요" |
+| `GET fights/<id>` | 404 `끝났거나 없는 보스전이에요.` | 예전에 없는 판에 주던 답 |
+| `GET search` · `GET home` | 200 빈 목록 | 옛 화면의 "없어요" 글 |
+| `GET page` · `GET find` · `POST heart` | 404 `{closed:true}` | 예전에 닫힌 페이지에 주던 답. 하트는 세지 않아요 |
+| `GET person` | 404 `이 아이디를 찾을 수 없어요…` | 예전에 없는 아이디에 주던 답 |
+
+- 서명·기기 승인 확인은 그대로예요(승인 전 403 · 틀린 서명 403 · 오래된 요청 400). 끝난 요청의 내용 모양은 검사하지 않아요.
+- 읽기 답은 `Cache-Control: public, max-age=300`. `GET health` = `{service:"jun-live-kiugi", season3:true, s2:false, hearts:false, snaps}`.
+- 시즌 3(`action=season3` · `GET season3` · `POST season3-admin`)은 그대로예요. 시즌 3 은 kg_pages·kg_hearts·kg_fights 를 쓰지 않아요.
+- 표와 공개 저장소(kg-snap 의 `home.json`·`page/*.json`, tr-snap 의 `map.json`)의 옛 내용은 지우지 않았어요.
+
 ## 2027년 1월 시즌3 (드래곤볼 모으기)
 
 - 1월 1일 0시부터 31일 0시까지 참여해요. 시각은 한국 기준이에요. 이후 새 획득·개봉·구매 없이 이미 도착한 폭탄을 판정해요. 31일 저녁 발표예요.
