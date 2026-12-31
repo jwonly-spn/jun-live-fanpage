@@ -162,8 +162,8 @@ export function play(g: Game, id: string, c: Chat, rand: Random): Answer {
   if (cmd === "키우기") {
     return {
       text: `우리 방 드래곤볼은 ${fmt(r.balls)}개예요.${
-        r.savedBalls ? ` 스톱으로 받을 구슬은 ${r.savedBalls}개예요.` : ""
-      } 다른 방 현황은 키우기.com에서 볼 수 있어요.`,
+        r.savedBalls ? `\n스톱으로 받을 구슬은 ${r.savedBalls}개예요.` : ""
+      }\n다른 방 현황은 키우기.com에서 볼 수 있어요.`,
     };
   }
   if (cmd === "고" || cmd === "스톱") return vote(g, id, c, cmd === "고", rand);
@@ -171,7 +171,7 @@ export function play(g: Game, id: string, c: Chat, rand: Random): Answer {
   if (c.dj) return { text: "DJ는 폭탄 투표에 참여할 수 있어요." };
   if (cmd === "소원") {
     if (g.wished?.[user]) {
-      return { text: "이미 소원을 남겼어요. 시즌3 전체에서 한 번만 가능해요." };
+      return { text: "이미 소원을 남겼어요.\n시즌3 전체에서 한 번만 가능해요." };
     }
     if (
       !arg ||
@@ -202,13 +202,13 @@ export function play(g: Game, id: string, c: Chat, rand: Random): Answer {
     w.bags += 5;
     return {
       text:
-        "올해의 소원을 남겼어요! 일반 복주머니 5개를 받았어요.\n키우기.com에서 소원을 볼 수 있어요.",
+        "올해의 소원을 남겼어요!\n일반 복주머니 5개를 받았어요.\n키우기.com에서 소원을 볼 수 있어요.",
     };
   }
   if (cmd === "아이템") {
     return {
       text:
-        `일반 복주머니 ${w.bags}개 · 황금 복주머니 ${w.gold.length}개\n세뱃돈 ${
+        `일반 복주머니 ${w.bags}개\n황금 복주머니 ${w.gold.length}개\n세뱃돈 ${
           fmt(w.money)
         }원\n내가 모은 드래곤볼 ${fmt(findsOf(r, user))}개`,
     };
@@ -238,7 +238,7 @@ export function play(g: Game, id: string, c: Chat, rand: Random): Answer {
       b.won = true;
     }
     return {
-      text: `오늘 ${b.count}/50회 · 일반 복주머니 ${n}개${
+      text: `오늘 ${b.count}/50회\n일반 복주머니 ${n}개${
         gold ? "와 황금 복주머니 1개" : ""
       }를 받았어요.`,
     };
@@ -246,12 +246,12 @@ export function play(g: Game, id: string, c: Chat, rand: Random): Answer {
   if (cmd === "황금구매") {
     const n = Number(arg ?? 1);
     if (n > Math.floor(w.money / PRICE)) {
-      return { text: "세뱃돈이 부족해요. 황금 한 개에 100만 원이에요." };
+      return { text: "세뱃돈이 부족해요.\n황금 한 개에 100만 원이에요." };
     }
     w.money -= n * PRICE;
     for (let i = 0; i < n; i++) w.gold.push(at + DAY);
     return {
-      text: `황금 복주머니 ${n}개를 샀어요. 남은 세뱃돈은 ${
+      text: `황금 복주머니 ${n}개를 샀어요.\n남은 세뱃돈은 ${
         fmt(w.money)
       }원이에요.`,
     };
@@ -272,7 +272,7 @@ export function play(g: Game, id: string, c: Chat, rand: Random): Answer {
     for (let i = 0; i < n; i++) money += pick(draft.won, rand);
     w.money += money;
     return {
-      text: `일반 ${n}개에서 ${fmt(money)}원이 나왔어요. 세뱃돈은 총 ${
+      text: `일반 ${n}개에서 ${fmt(money)}원이 나왔어요.\n세뱃돈은 총 ${
         fmt(w.money)
       }원이에요.`,
     };
@@ -292,8 +292,8 @@ export function play(g: Game, id: string, c: Chat, rand: Random): Answer {
   if (found) (r.finds ??= {})[finder(user)] = findsOf(r, user) + found;
   return {
     text: found
-      ? `드래곤볼 ${found}개 발견! 우리 방은 총 ${r.balls}개예요.`
-      : `황금 ${n}개를 열었어요. 이번에는 드래곤볼이 없어요.`,
+      ? `드래곤볼 ${found}개 발견!\n우리 방은 총 ${r.balls}개예요.`
+      : `황금 ${n}개를 열었어요.\n이번에는 드래곤볼이 없어요.`,
     found,
     total: r.balls,
   };
@@ -373,13 +373,13 @@ function begin(g: Game, b: Bomb) {
   // 이 방의 판정만 50%다. b.risk는 다음 방에 넘길 때 쓸 원래 확률이다.
   const risk = round >= 5 ? 50 : b.risk;
   b.vote = { end: g.at + 2 * MIN, votes: {}, basis, tie: false, round, risk };
-  const bonusText = round >= 5 ? " 성공하면 구슬 1개를 쌓아요." : "";
+  const bonusText = round >= 5 ? "\n성공하면 구슬 1개를 쌓아요." : "";
   const savedText = r.savedBalls
-    ? ` !스톱으로 ${r.savedBalls}개를 받고, 터지면 쌓은 구슬을 모두 잃어요.`
+    ? `\n!스톱으로 ${r.savedBalls}개를 받고, 터지면 쌓은 구슬을 모두 잃어요.`
     : "";
   announce(
     r,
-    `오늘 ${round}번째 폭탄! 2분 안에 !고 또는 !스톱으로 투표해요. 폭발 확률 ${risk}%.${bonusText}${savedText}`,
+    `오늘 ${round}번째 폭탄!\n2분 안에 !고 또는 !스톱으로 투표해요.\n폭발 확률은 ${risk}%예요.${bonusText}${savedText}`,
   );
 }
 function finish(g: Game, b: Bomb, go: boolean, rand: Random) {
@@ -416,8 +416,8 @@ function finish(g: Game, b: Bomb, go: boolean, rand: Random) {
     announce(
       r,
       bonus
-        ? `고 성공! 폭탄을 넘기고 구슬 1개를 더 쌓았어요. 스톱하면 ${r.savedBalls}개를 받아요.`
-        : "고 성공! 폭탄을 넘겼어요.",
+        ? `고 성공!\n폭탄을 넘기고 구슬 1개를 더 쌓았어요.\n스톱하면 ${r.savedBalls}개를 받아요.`
+        : "고 성공!\n폭탄을 넘겼어요.",
     );
     return;
   }
@@ -426,15 +426,15 @@ function finish(g: Game, b: Bomb, go: boolean, rand: Random) {
     r.people[user].money -= Math.floor(base / (go ? 5 : 10));
   }
   const textForRoom = go
-    ? (lost ? `쌓아 둔 구슬 ${lost}개가 모두 사라졌어요. ` : "") +
+    ? (lost ? `쌓아 둔 구슬 ${lost}개가 모두 사라졌어요.\n` : "") +
       "방 구슬 1개와 청취자마다 기준액의 20%를 잃었어요."
-    : (claimed ? `쌓아 둔 구슬 ${claimed}개를 받았어요. ` : "") +
+    : (claimed ? `쌓아 둔 구슬 ${claimed}개를 받았어요.\n` : "") +
       "청취자마다 기준액의 10%를 잃었어요.";
   announce(r, textForRoom);
   g.bombs.splice(g.bombs.indexOf(b), 1);
   const text = `${r.name} 방에서 ${
     go ? "고를 골라 폭탄이 터졌어요." : "스톱을 골랐어요."
-  } 남은 폭탄은 ${g.bombs.length}개예요.`;
+  }\n남은 폭탄은 ${g.bombs.length}개예요.`;
   for (const room of Object.values(g.rooms)) {
     if (room.until > g.at) announce(room, text);
   }
@@ -462,7 +462,7 @@ export function advance(g: Game, to: number, rand: Random) {
           v.end = t + draft.tieWait;
           announce(
             g.rooms[b.room],
-            "동점이에요. DJ가 !고 또는 !스톱을 골라 주세요.",
+            "동점이에요.\nDJ가 !고 또는 !스톱을 골라 주세요.",
           );
         } else finish(g, b, !v.tie && go > stop, rand);
       }

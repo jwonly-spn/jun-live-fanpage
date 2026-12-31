@@ -85,7 +85,7 @@ export async function season3(
       if (saved !== "ok") continue;
       return {
         joined: false,
-        answer: { text: "DJ가 !시즌3참가로 먼저 참가해 주세요." },
+        answer: { text: (p.dj ? "" : "\n") + "DJ가 !시즌3참가로 먼저 참가해 주세요." },
       };
     }
     const g = open(read, id, at, full);
@@ -103,7 +103,7 @@ export async function season3(
         ? {
           text: `${
             g.rooms[id].name
-          } 방은 시즌3에 참가 중이에요. !세배로 시작해 보세요.`,
+          } 방은 시즌3에 참가 중이에요.\n!세배로 시작해 보세요.`,
         }
         : play(
           g,
@@ -111,6 +111,8 @@ export async function season3(
           { user, text: p.text!, dj: p.dj!, nickname: p.nickname },
           rand,
         );
+      // 0.1.40·0.28.75까지의 앱은 청취자 답 앞에 "이름님 · "을 붙여요. 줄을 바꿔 첫 줄에 이름만 남겨요(새 앱은 앞 줄바꿈을 지우고 붙여요).
+      if (answer?.text && !p.dj) answer.text = "\n" + answer.text;
       const r = g.rooms[id], vote = current(g, id);
       const result = {
         joined: true,
@@ -202,7 +204,7 @@ async function wallets(
   };
 }
 const taken = () =>
-  v.fail(409, "이미 참가한 이름이에요. 다른 이름을 골라 주세요.");
+  v.fail(409, "이미 참가한 이름이에요.\n다른 이름을 골라 주세요.");
 
 type Read = {
   duplicate: boolean;

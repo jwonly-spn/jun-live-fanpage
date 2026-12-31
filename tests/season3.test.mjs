@@ -352,7 +352,7 @@ test('폭탄이 다른 방으로 넘어가 판정되고, 결과와 피해가 방
     await w.say('2','!고',START+71*M,{user:2});
     await onAir(w,['1','2'],START+71*M+1000,START+73*M,zero,see);
     assert.equal(results[2].at(-1).kind,1);
-    assert.match(notes[2].join(' '),/20%/);assert.match(notes[1].join(' '),/먼치2 방에서 고를 골라 폭탄이 터졌어요. 남은 폭탄은 0개/);
+    assert.match(notes[2].join(' '),/20%/);assert.match(notes[1].join(' '),/먼치2 방에서 고를 골라 폭탄이 터졌어요\.\n남은 폭탄은 0개/);
     const after=await w.rows('select r.name,r.balls,w.money::int as money from public.kg_s3_wallet w join public.kg_s3_room r on r.id=w.room order by r.name');
     assert.deepEqual(after,[{name:'먼치1',balls:0,money:1000000},{name:'먼치2',balls:-1,money:800000}]);
   }finally{await w.db.close()}
@@ -489,4 +489,13 @@ test('모은 드래곤볼은 저장했다 읽어도 남고, 같은 채팅이 두
   // 이 수가 없던 때 저장한 방도 0개로 읽는다
   await d.rows("update kg_s3_room set state = state #- '{play,finds}' returning id");
   assert.equal((await serve(d.store,'1',{users:[10]},START+8000,high)).wallets[0][3],0);
+});
+
+// 2027-01-01 지원 님 "줄바꿈 하랬지": 채팅 답은 한 줄에 한 가지예요. 새 글을 더해도 여기서 걸려요.
+// (throw v.fail 은 운영자 화면과 기록에만 나오는 글이라 빼요.)
+test('채팅 답과 알림은 한 줄에 한 문장이다',async()=>{
+  for(const f of ['season3.ts','season3-service.ts']){
+    const src=readFileSync(new URL('../supabase/functions/kiugi/'+f,import.meta.url),'utf8').split(/\r?\n/).filter(l=>!/^\s*\/\//.test(l)&&!/throw v\.fail/.test(l)&&/[가-힣]/.test(l)).join('\n');
+    assert.deepEqual(src.match(/[^\n]*[가-힣%}][.!?] +[^\s}:?)=&|][^\n]*/g)||[],[],f);
+  }
 });
