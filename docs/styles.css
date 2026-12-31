@@ -883,3 +883,21 @@ html:has(.s3-cinema[open]) { overflow:hidden; }
   .s3-season .s3-wish-sheet { grid-template-columns:minmax(0,1fr); gap:12px; padding-top:14px; }
   .s3-wish-pages:not([hidden]) { bottom:-14px; }
 }
+
+/* 시즌 3 하는 법: 첫 화면 그림 아래 한 줄 띠 */
+.s3-how { padding-block:30px 6px; color:var(--ink3); }
+.s3-how-box { background:#fff; border:1px solid var(--line3); border-radius:18px; padding:16px 20px 15px; }
+.s3-how h2 { font-size:20px; font-weight:800; letter-spacing:-.04em; }
+.s3-how ol { list-style:none; margin:10px 0 0; padding:0; display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
+.s3-how li { display:flex; align-items:center; gap:10px; position:relative; padding-right:14px; }
+.s3-how li:not(:last-child)::after { content:""; position:absolute; right:3px; top:50%; width:8px; height:8px; margin-top:-5px; border-top:2.5px solid #b9b6a8; border-right:2.5px solid #b9b6a8; transform:rotate(45deg); }
+.s3-how li img { width:58px; height:50px; flex:none; object-fit:contain; }
+.s3-how code { font-family:inherit; font-weight:800; font-size:16px; color:#7b2a12; background:#ffe9b8; border:1px solid #e6c57b; border-radius:999px; padding:2px 11px; display:inline-block; letter-spacing:-.01em; }
+.s3-how li p { font-size:14px; color:var(--quiet3); margin-top:3px; line-height:1.4; }
+.s3-how-note { margin-top:12px; padding-top:11px; border-top:1px solid var(--line3); font-size:15px; color:var(--quiet3); }
+.s3-how-note b { color:#7b2a12; }
+@media (max-width:760px) {
+  .s3-how { padding-top:22px; }
+  .s3-how ol { grid-template-columns:1fr; gap:9px; }
+  .s3-how li:not(:last-child)::after { display:none; }
+}
