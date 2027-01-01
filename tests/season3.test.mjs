@@ -119,7 +119,7 @@ test('방별 30분, 새 폭탄 고 성공 때 10·35·60·70%와 스톱 초기�
   assert.equal(g.bombs.length,5);
   assert.ok(g.bombs.every(b=>!b.first&&b.risk===15));
 });
-test('5번째부터 방마다 성공할 때 한 개씩 쌓고 스톱으로 딱 한 번 받음',()=>{
+test('5번째부터 방마다 성공할 때 한 개씩 쌓고 스톱으로 딱 한 번 받음 · 스톱은 방 구슬 1개만 잃고 세뱃돈은 그대로',()=>{
   const g=setup();live(g,'a');
   chat(g,'!아이템');const r=g.rooms.a,w=r.people.u;
   r.balls=10;
@@ -134,18 +134,18 @@ test('5번째부터 방마다 성공할 때 한 개씩 쌓고 스톱으로 딱 �
     chat(g,'!고');chat(g,i===7?'!스톱':'!고');
     advance(g,g.at+2*M,i<=4?high:mid);
     assert.equal(r.savedBalls,i<5||i===7?0:i-4);
-    assert.equal(r.balls,i===7?12:10);
-    assert.equal(standings(g).rooms[0].slots,i===7?12:10);
+    assert.equal(r.balls,i===7?11:10);
+    assert.equal(standings(g).rooms[0].slots,i===7?11:10);
   }
   assert.equal(r.results.at(-1).claimed,2);
   assert.equal(r.results.at(-1).saved,0);
-  assert.equal(w.money,900000);
+  assert.equal(w.money,1000000);
   assert.equal(g.rooms.b.bombsToday,0);
   tick(g,START+240*M);chat(g,'!스톱');tick(g,g.at+2*M);
-  assert.equal(r.balls,12);assert.equal(w.money,810000);
+  assert.equal(r.balls,10);assert.equal(w.money,1000000);
   assert.equal(r.results.at(-1).claimed,0);
 });
-test('세 번째 고가 터지면 쌓은 두 개 전부 소멸, 방 구슬 10→9, 방 전체 20% 차감',()=>{
+test('세 번째 고가 터지면 쌓은 두 개 전부 소멸, 방 구슬 10→8, 세뱃돈은 그대로',()=>{
   const g=setup();live(g,'a');
   const r=g.rooms.a;r.balls=10;r.bombsToday=4;
   chat(g,'!아이템');chat(g,'!아이템',mid,'a','away');
@@ -155,12 +155,12 @@ test('세 번째 고가 터지면 쌓은 두 개 전부 소멸, 방 구슬 10→
     assert.equal(current(g,'a').risk,50);
     chat(g,'!고');advance(g,g.at+2*M,i===3?()=>.499999:mid);
   }
-  assert.equal(r.savedBalls,0);assert.equal(r.balls,9);
+  assert.equal(r.savedBalls,0);assert.equal(r.balls,8);
   assert.equal(r.results.at(-1).lost,2);
-  assert.equal(r.people.u.money,800000);
-  assert.equal(r.people.away.money,400000);
+  assert.equal(r.people.u.money,1000000);
+  assert.equal(r.people.away.money,500000);
   tick(g,START+120*M);chat(g,'!스톱');tick(g,g.at+2*M);
-  assert.equal(r.balls,9);assert.equal(r.results.at(-1).claimed,0);
+  assert.equal(r.balls,7);assert.equal(r.results.at(-1).claimed,0);
 });
 test('받은 폭탄도 오늘 다섯 번째면 50%, 다음 방으로는 원래 15→25% 순서가 이어짐',()=>{
   const g=setup();live(g,'a');g.rooms.a.bombsToday=4;
@@ -186,12 +186,12 @@ test('투표 중 자정과 앱 재접속에도 판정은 한 번, 다음 날 1�
   assert.equal(current(g,'a').round,1);
   assert.equal(current(g,'a').risk,35);
   chat(g,'!스톱');tick(g,g.at+2*M);
-  assert.equal(r.balls,1);assert.equal(r.savedBalls,0);
+  assert.equal(r.balls,0);assert.equal(r.savedBalls,0);
 });
 test('보정 70%에서 폭발하면 즉시 구슬 차감, 다음 새 폭탄 10%',()=>{
   const g=setup();live(g,'a');g.rooms.a.freshWins=3;
   tick(g,START+30*M);chat(g,'!고');advance(g,g.at+2*M,()=>.69999);
-  assert.equal(g.rooms.a.balls,-1);
+  assert.equal(g.rooms.a.balls,-2);
   tick(g,START+60*M);assert.equal(current(g,'a').risk,10);
 });
 test('같은 폭탄이 넘어갈 때 두 번째는 15%, 다음은 10%포인트씩 최대 70%',()=>{
@@ -237,10 +237,10 @@ test('투표 시작 기준액, 미접속자 음수와 구슬 차감, 종료 직�
   chat(g,'!아이템');const w=g.rooms.a.people.u;w.gold=[START+DAY,START+DAY];
   drop(g,'a',0,100);drop(g,'b');
   chat(g,'!황금복주머니',high);chat(g,'!고',mid,'a','dj',true);tick(g,START+2*M);
-  assert.equal(w.money,-400000);assert.equal(g.rooms.a.balls,-1);
+  assert.equal(w.money,0);assert.equal(g.rooms.a.balls,-2);
   assert.match(g.rooms.b.notices.join(' '),/남은 폭탄은 1개/);
   tick(g,g.at+10000);assert.equal(g.bombs.length,0);
-  assert.equal(g.rooms.a.balls,-1);
+  assert.equal(g.rooms.a.balls,-2);
 });
 test('마감 직전 이동은 사라지고 이미 시작한 투표는 끝까지, 양수만 추첨',()=>{
   const g=setup();tick(g,END-2*M-500);live(g,'a',END+DAY);live(g,'b',END+DAY);
@@ -478,7 +478,7 @@ test('청취자마다 모은 드래곤볼: !아이템에 나오고, 방 구슬�
   assert.match(chat(g,'!아이템').text,/드래곤볼 3개\n/);assert.match(chat(g,'!아이템',mid,'a','v').text,/드래곤볼 1개\n/);
   assert.match(chat(g,'!아이템',mid,'b').text,/드래곤볼 0개\n/,'방마다 따로 센다');
   live(g,'a');drop(g);chat(g,'!고');advance(g,g.at+2*M,zero);
-  assert.equal(r.balls,3);assert.match(chat(g,'!아이템').text,/드래곤볼 3개\n/);
+  assert.equal(r.balls,2);assert.match(chat(g,'!아이템').text,/드래곤볼 3개\n/);
 });
 
 test('모은 드래곤볼은 저장했다 읽어도 남고, 같은 채팅이 두 번 와도 한 번만 센다',pg,async()=>{

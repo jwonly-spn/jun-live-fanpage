@@ -418,15 +418,15 @@ function finish(g: Game, b: Bomb, go: boolean, rand: Random) {
     );
     return;
   }
-  if (go) r.balls--;
-  for (const [user, base] of Object.entries(v.basis)) {
-    r.people[user].money -= Math.floor(base / (go ? 5 : 10));
-  }
+  // 1/1 지원 님 "고에서 터지면 드래곤볼 2개 사라지고 스톱하면 하나만 사라지는거야". 전처럼 마이너스까지 내려간다.
+  const drop = go ? 2 : 1;
+  r.balls -= drop;
+  // 1/1 지원 님 "그 돈 사라지는것도 없애고": 폭탄으로 세뱃돈은 줄지 않는다.
   const textForRoom = go
     ? (lost ? `쌓아 둔 구슬 ${lost}개가 모두 사라졌어요.\n` : "") +
-      "방 구슬 1개와 청취자마다 기준액의 20%를 잃었어요."
+      `방 구슬 ${drop}개를 잃었어요.`
     : (claimed ? `쌓아 둔 구슬 ${claimed}개를 받았어요.\n` : "") +
-      "청취자마다 기준액의 10%를 잃었어요.";
+      `방 구슬 ${drop}개를 잃었어요.`;
   announce(r, textForRoom);
   g.bombs.splice(g.bombs.indexOf(b), 1);
   const text = `${r.name} 방에서 ${
