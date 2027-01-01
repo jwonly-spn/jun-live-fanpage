@@ -308,6 +308,8 @@ body[data-route="season3"] {
 .s3-find label:focus-within { outline:2px solid var(--jade3); }
 .s3-find input:focus-visible { outline:none; }
 .s3-find select { cursor:pointer; color:var(--ink3); font:650 15px var(--font); padding:0 12px; }
+.s3-first { display:flex; align-items:center; gap:8px; margin:0; padding:6px 13px 6px 6px; border-radius:999px; background:#fff6e2; border:1px solid #e9cf96; color:#5b4314; font-size:14px; font-weight:700; letter-spacing:-.02em; white-space:nowrap; flex-shrink:0; text-shadow:none; }
+.s3-first b { padding:2px 9px; border-radius:999px; background:#b9862f; color:#fff; font-size:12.5px; }
 .s3-report { text-align:center; padding:32px 0; color:var(--quiet3); }
 .s3-report:empty { display:none; }
 .s3-cards { list-style:none; padding:0; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:20px; }
@@ -587,6 +589,7 @@ body[data-route="season3"] {
   .s3-arcade .s3-summary h2 { font-size:20px; gap:6px; flex-wrap:wrap; }
   .s3-arcade .s3-total { font-size:14px; }
   .s3-arcade .s3-state { font-size:12px; margin-left:4px; }
+  .s3-arcade .s3-first { display:inline-flex; width:max-content; max-width:100%; margin-top:8px; font-size:13px; }
   .s3-selector select { padding:0 5px; font-size:14px; }
   .s3-machine { padding:12px 12px 0; border-radius:21px; }
   .s3-machine::before { inset:2px; border-radius:18px; }
