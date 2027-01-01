@@ -45,14 +45,13 @@ test('소원은 계정마다 시즌에 한 번, 남긴 방에만 일반 복주�
     {text:'<꿈> & 건강!',nickname:'눈꽃먼치',room:'먼치둘'}
   ]);
 });
-test('한국 자정과 방 이동 뒤에도 5분 경계를 지키고 첫 회 황금은 없음',()=>{
+test('세배는 기다림 없이 바로 이어지고, 한국 자정에 새로 세며 첫 회 황금은 없음',()=>{
   const g=setup();
   tick(g,START+DAY-M);
   chat(g,'!세배',zero);
   assert.deepEqual(g.rooms.a.people.u.gold,[]);
-  tick(g,START+DAY+4*M-1);
-  assert.match(chat(g,'!세배',zero,'b').text,/1초/);
-  tick(g,g.at+1);
+  assert.match(chat(g,'!세배',mid).text,/2\/50/);
+  tick(g,START+DAY);
   chat(g,'!세배',zero,'b');
   assert.equal(g.bows.u.count,1);
   assert.equal(g.rooms.b.people.u.gold.length,0);
@@ -86,12 +85,19 @@ test('수동 구매와 개봉, 부족하거나 잘못 쓴 수량은 그대로, �
   tick(g,START+2*DAY);chat(g,'!아이템');chat(g,'!아이템');
   assert.equal(w.bags,81);assert.equal(w.money,3100000);
 });
-test('묶음도 구슬마다 다시 계산, 50개 차이가 49개로 줄 때 30%에서 25%',()=>{
-  const g=setup();chat(g,'!아이템');g.rooms.b.balls=50;
+test('묶음도 구슬마다 다시 계산, 40개 차이가 39개로 줄 때 30%에서 25%',()=>{
+  const g=setup();chat(g,'!아이템');g.rooms.b.balls=40;
   const w=g.rooms.a.people.u; w.gold=[START+1,START+1];
   assert.equal(chat(g,'!황금복주머니',()=>0.27).found,1);
   assert.match(chat(g,'!키우기').text,/1개/);
   assert.equal(g.rooms.a.balls,1);
+});
+test('1등 방과 차이가 없으면 황금 한 개에 드래곤볼 10%',()=>{
+  const g=setup();chat(g,'!아이템');
+  const w=g.rooms.a.people.u; w.gold=[START+1];
+  assert.equal(chat(g,'!황금복주머니',()=>0.0999).found,1);
+  w.gold=[START+1];g.rooms.b.balls=1;
+  assert.equal(chat(g,'!황금복주머니',()=>0.1).found,0);
 });
 test('방별 30분, 새 폭탄 고 성공 때 10·35·60·70%와 스톱 초기화',()=>{
   const g=setup();
@@ -507,10 +513,11 @@ test('세배 → 복주머니 → 아이템 → 황금구매 답 끝에 다음 �
   assert.match(chat(g,'!아이템').text,/\n100만 원이 있으면 !황금구매로 황금 복주머니를 살 수 있어요\.$/);
   g.rooms.a.people.u.money=2000000;
   assert.equal(last('!황금구매 2'),'!황금복주머니로 열 수 있어요.');
-  // 살 돈이나 열 것이 없는 답 · 기다리라는 답 · 황금 결과 · 키우기는 그대로다
+  // 살 돈이나 열 것이 없는 답 · 오늘 다 한 답 · 황금 결과 · 키우기는 그대로다
   assert.equal(chat(g,'!황금구매').text,'세뱃돈이 부족해요.\n황금 한 개에 100만 원이에요.');
   assert.match(last('!복주머니'),/지금 열 수 있는 일반 복주머니는 0개예요\.$/);
-  assert.match(last('!세배'),/초 뒤에 다시 세배할 수 있어요\.$/);
+  g.bows.u.count=50;
+  assert.equal(chat(g,'!세배').text,'오늘 세배 50회를 모두 마쳤어요.');
   assert.equal(last('!황금복주머니'),'이번에는 드래곤볼이 없어요.');
   assert.equal(last('!키우기'),'다른 방 현황은 키우기.com에서 볼 수 있어요.');
 });

@@ -223,13 +223,7 @@ export function play(g: Game, id: string, c: Chat, rand: Random): Answer {
       b.won = false;
     }
     if (b.count >= 50) return { text: "오늘 세배 50회를 모두 마쳤어요." };
-    if (at - b.last < 5 * MIN) {
-      return {
-        text: `${
-          Math.ceil((b.last + 5 * MIN - at) / 1000)
-        }초 뒤에 다시 세배할 수 있어요.`,
-      };
-    }
+    // 1/1 지원 님 "그 세배 쿨타임 없애자": 기다림 없이 하루 50번까지.
     b.last = at;
     b.count++;
     const n = pick(draft.bags, rand);
@@ -285,7 +279,8 @@ export function play(g: Game, id: string, c: Chat, rand: Random): Answer {
   for (let i = 0; i < n; i++) {
     const gap = Math.max(0, lead - r.balls);
     if (
-      rand() * 100 < Math.min(30, 5 + 5 * Math.floor(gap / draft.catchupStep))
+      // 1/1 지원 님 "확률 10프로로 올리고": 기본 10%, 1등 방과 10개 차이마다 5%p, 최대 30%.
+      rand() * 100 < Math.min(30, 10 + 5 * Math.floor(gap / draft.catchupStep))
     ) {
       found++;
       r.balls++;
