@@ -10,7 +10,6 @@ import {
   findsOf,
   fresh,
   type Game,
-  NeedPeople,
   pickRoom,
   play,
   presence,
@@ -72,9 +71,8 @@ export async function season3(
   const delivery = p.delivery
     ? await v.sha256hex([id, device, receipt, p.delivery].join(":"))
     : null;
-  let full = false;
   for (let attempt = 0; attempt < 8; attempt++) {
-    const read: Read = await store.s3Read(receipt, id, user, full);
+    const read: Read = await store.s3Read(receipt, id, user, false);
     const cached = delivery && read.room?.state.deliveries?.[delivery];
     if (cached && cached.until > at) return cached.result;
     if (read.duplicate) return { duplicate: true };
@@ -88,66 +86,66 @@ export async function season3(
         answer: { text: (p.dj ? "" : "\n") + "DJ가 !시즌3참가로 먼저 참가해 주세요." },
       };
     }
-    const g = open(read, id, at, full);
-    try {
-      if (join && !g.rooms[id]) {
-        if (g.at >= END) throw v.fail(409, "시즌3 참여가 끝났어요.");
-        if (
-          read.rooms.some((r) => r.name.toLowerCase() === p.name!.toLowerCase())
-        ) throw taken();
-        register(g, id, p.name!);
-      }
-      advance(g, Math.max(at, g.at), rand);
-      presence(g, id, g.at + 30000, rand);
-      const answer = pulse ? null : join
-        ? {
-          text: `${
-            g.rooms[id].name
-          } 방은 시즌3에 참가 중이에요.\n!세배로 시작해 보세요.`,
-        }
-        : play(
-          g,
-          id,
-          { user, text: p.text!, dj: p.dj!, nickname: p.nickname },
-          rand,
-        );
-      // 0.1.40·0.28.75까지의 앱은 청취자 답 앞에 "이름님 · "을 붙여요. 줄을 바꿔 첫 줄에 이름만 남겨요(새 앱은 앞 줄바꿈을 지우고 붙여요).
-      if (answer?.text && !p.dj) answer.text = "\n" + answer.text;
-      const r = g.rooms[id], vote = current(g, id);
-      const result = {
-        joined: true,
-        name: r.name,
-        answer,
-        notices: r.notices.splice(0),
-        vote,
-        results: r.results.splice(0),
-        balls: r.balls,
-        ...place(read.rooms, id, r.balls),
-        saved: r.savedBalls,
-        bombs: r.bombDay === day(g.at) ? r.bombsToday : 0,
-        left: r.bombLeft,
-        at: g.at,
-        // 다음에 물을 때까지. 투표가 없으면 다음 폭탄 시각에 맞춘다(접속은 30초까지 인정).
-        wait: vote ? 1000 : Math.max(1000, Math.min(10000, r.bombLeft)),
-      };
-      const deliveries = { ...read.room?.state.deliveries };
-      for (const [key, row] of Object.entries(deliveries)) {
-        if ((row as { until: number }).until <= g.at) delete deliveries[key];
-      }
+    const g = open(read, id, at);
+    if (join && !g.rooms[id]) {
+      if (g.at >= END) throw v.fail(409, "시즌3 참여가 끝났어요.");
       if (
-        delivery && (!pulse || result.notices.length || result.results.length)
-      ) deliveries[delivery] = { until: g.at + 45000, result };
-      const saved = await store.s3Write(
-        close(read, g, id, full, { receipt, user, deliveries }),
-      );
-      if (saved === "duplicate") return { duplicate: true };
-      if (saved === "name") throw taken();
-      if (saved === "ok") return result;
-      if (saved !== "retry") break;
-    } catch (e) {
-      if (!(e instanceof NeedPeople) || full) throw e;
-      full = true;
+        read.rooms.some((r) => r.name.toLowerCase() === p.name!.toLowerCase())
+      ) throw taken();
+      register(g, id, p.name!);
     }
+    advance(g, Math.max(at, g.at), rand);
+    presence(g, id, g.at + 30000, rand);
+    const answer = pulse ? null : join
+      ? {
+        text: `${
+          g.rooms[id].name
+        } 방은 시즌3에 참가 중이에요.\n!세배로 시작해 보세요.`,
+      }
+      : play(
+        g,
+        id,
+        { user, text: p.text!, dj: p.dj!, nickname: p.nickname },
+        rand,
+      );
+    // 0.1.40·0.28.75까지의 앱은 청취자 답 앞에 "이름님 · "을 붙여요. 줄을 바꿔 첫 줄에 이름만 남겨요(새 앱은 앞 줄바꿈을 지우고 붙여요).
+    if (answer?.text && !p.dj) answer.text = "\n" + answer.text;
+    const r = g.rooms[id], vote = current(g, id);
+    const result = {
+      joined: true,
+      name: r.name,
+      answer,
+      notices: r.notices.splice(0),
+      vote,
+      results: r.results.splice(0),
+      balls: r.balls,
+      ...place(read.rooms, id, r.balls),
+      saved: r.savedBalls ?? 0,
+      bombs: r.bombDay === day(g.at) ? r.bombsToday : 0,
+      // 폭탄을 다른 방에 넘기지 않는 규칙이라는 표시. 앱이 그림 글을 고를 때 쓴다.
+      solo: true,
+      left: r.bombLeft,
+      at: g.at,
+      // 다음에 물을 때까지. 투표가 없으면 다음 폭탄 시각에 맞춘다(접속은 30초까지 인정).
+      // 시즌이 끝나 더 떨어질 폭탄이 없으면 남은 시간이 0이어도 10초마다 묻는다.
+      wait: vote
+        ? 1000
+        : Math.max(1000, Math.min(10000, r.bombLeft || 10000)),
+    };
+    const deliveries = { ...read.room?.state.deliveries };
+    for (const [key, row] of Object.entries(deliveries)) {
+      if ((row as { until: number }).until <= g.at) delete deliveries[key];
+    }
+    if (
+      delivery && (!pulse || result.notices.length || result.results.length)
+    ) deliveries[delivery] = { until: g.at + 45000, result };
+    const saved = await store.s3Write(
+      close(read, g, id, { receipt, user, deliveries }),
+    );
+    if (saved === "duplicate") return { duplicate: true };
+    if (saved === "name") throw taken();
+    if (saved === "ok") return result;
+    if (saved !== "retry") break;
   }
   throw v.fail(503, "시즌3 기록이 밀렸어요. 잠시 뒤에 다시 확인해 주세요.");
 }
@@ -214,7 +212,6 @@ type Read = {
     name: string;
     balls: number;
     until: number;
-    excluded: boolean;
   }[];
   wallets: Record<string, any>[];
   user: Record<string, any> | null;
@@ -222,15 +219,13 @@ type Read = {
   notices: { id: number; text: string }[];
 };
 // 읽은 줄들로 게임 한 판을 만든다. 진행하는 방은 id 하나뿐이고 나머지는 이름·수량·접속만 채운다.
-function open(read: Read, id: string, at: number, full: boolean): Game {
+function open(read: Read, id: string, at: number): Game {
   const g: Game = { ...fresh(), at: read.room?.at ?? at, only: id };
-  g.partial = !full;
   g.serial = Date.now() * 1000 +
     crypto.getRandomValues(new Uint16Array(1))[0] % 1000;
   const blank = {
     people: {},
     bombLeft: 0,
-    freshWins: 0,
     bombDay: 0,
     bombsToday: 0,
     savedBalls: 0,
@@ -242,20 +237,18 @@ function open(read: Read, id: string, at: number, full: boolean): Game {
         name: r.name,
         balls: r.balls,
         until: r.until,
-        excluded: r.excluded,
         notices: [],
         results: [],
       };
     }
   }
   if (read.room) {
-    const { name, balls, until, excluded, state } = read.room;
+    const { name, balls, until, state } = read.room;
     g.rooms[id] = {
       ...structuredClone(state.play),
       name,
       balls,
       until,
-      excluded,
       people: Object.fromEntries(
         read.wallets.map((
           w,
@@ -273,17 +266,8 @@ function open(read: Read, id: string, at: number, full: boolean): Game {
     id: b.id,
     room: b.room ?? "",
     ...(b.from_room ? { from: b.from_room } : {}),
-    risk: b.risk,
-    first: b.first,
     arrived: b.arrived,
-    ...(b.vote
-      ? {
-        vote: {
-          ...structuredClone(b.vote),
-          basis: b.room === id ? { ...read.room?.basis } : {},
-        },
-      }
-      : {}),
+    ...(b.vote ? { vote: structuredClone(b.vote) } : {}),
   }));
   if (read.user) {
     if (read.user.bow) g.bows[read.user.user_id] = { ...read.user.bow };
@@ -291,26 +275,26 @@ function open(read: Read, id: string, at: number, full: boolean): Game {
   }
   return g;
 }
-// 바뀐 줄만 골라 저장할 묶음을 만든다. 다른 방의 줄은 폭탄과 알림 말고는 건드리지 않는다.
+// 바뀐 줄만 골라 저장할 묶음을 만든다. 다른 방의 줄은 건드리지 않는다.
 function close(
   read: Read,
   g: Game,
   id: string,
-  full: boolean,
   { receipt = null, user = "", deliveries = {} }: {
     receipt?: string | null;
     user?: string;
     deliveries?: Record<string, unknown>;
   },
 ) {
-  const { name, balls, until, excluded, people, notices, ...rest } =
-    g.rooms[id];
+  // 방송이 꺼진 방에 남길 자기 알림은 다음 접속 때 지워지므로 저장하지 않는다.
+  const { name, balls, until, people, notices: _, ...rest } = g.rooms[id];
   const row = (b: Game["bombs"][number]) => ({
     id: b.id,
     room: b.room || null,
     from: b.from ?? null,
-    risk: b.risk,
-    first: b.first,
+    // 표에 꼭 채워야 하는 칸이라 남겨 둔다. 읽어 쓰는 곳은 없다.
+    risk: b.vote?.risk ?? 0,
+    first: true,
     arrived: b.arrived,
     vote: b.vote
       ? {
@@ -323,19 +307,13 @@ function close(
       : null,
   });
   const before = new Map(
-    open(read, id, g.at, full).bombs.map((b) => [b.id, JSON.stringify(row(b))]),
+    open(read, id, g.at).bombs.map((b) => [b.id, JSON.stringify(row(b))]),
   );
   const alive = new Set(g.bombs.map((b) => b.id));
   const old = new Map(read.wallets.map((w) => [w.user_id, w]));
-  const voting = g.bombs.find((b) => b.room === id && b.vote);
   const bow = user ? g.bows[user] ?? null : null,
     wished = !!(user && g.wished?.[user]);
   const news: { room: string; text: string }[] = [];
-  for (const [room, r] of Object.entries(g.rooms)) {
-    if (room !== id) for (const text of r.notices) news.push({ room, text });
-  }
-  // 방송이 꺼진 방에 남길 자기 알림은 다음 접속 때 지워지므로 저장하지 않는다.
-  void notices;
   return {
     receipt,
     room: {
@@ -345,9 +323,9 @@ function close(
       balls,
       at: g.at,
       until,
-      excluded,
+      excluded: false,
       state: { play: rest, savedBalls: rest.savedBalls, deliveries },
-      ...(full ? { basis: voting?.vote?.basis ?? null } : {}),
+      basis: null,
     },
     user: user !== "" &&
         (wished !== !!read.user?.wished ||
@@ -387,7 +365,7 @@ export function place(
   };
 }
 
-// 방송이 꺼진 방의 마지막 투표·이동·24시간 재배정을 대신 진행한다.
+// 방송이 꺼진 방의 마지막 투표를 대신 마감한다.
 // 결과는 정해진 시각 기준으로 계산하므로 조금 늦게 불려도 같다. 홈페이지 보기와 방송 확인이 부른다.
 export async function tick(
   store: Store,
@@ -403,10 +381,10 @@ export async function tick(
       for (let attempt = 0; attempt < 4; attempt++) {
         const read: Read = await store.s3Read(null, id, "", true);
         if (!read.room) break;
-        const g = open(read, id, at, true);
+        const g = open(read, id, at);
         advance(g, Math.max(at, g.at), rand);
         const kept = g.rooms[id].until > g.at;
-        const all = close(read, g, id, true, {
+        const all = close(read, g, id, {
           deliveries: read.room.state.deliveries,
         });
         // 방송 중인 방이면 아직 보여 주지 않은 알림을 남겨 둔다.

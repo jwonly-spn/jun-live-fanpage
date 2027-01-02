@@ -5,7 +5,6 @@ export const START = Date.parse("2027-01-01T00:00:00+09:00"),
 const MIN = 60000, PRICE = 1000000;
 export const draft = {
   loss: Math.ceil,
-  travel: 1000,
   catchupStep: 10,
   tieWait: 10000,
   bags: [[450, 1], [800, 2], [950, 3], [999, 4], [1000, 5]],
@@ -30,11 +29,9 @@ type Room = {
   people: Record<string, Wallet>;
   until: number;
   bombLeft: number;
-  freshWins: number;
   bombDay: number;
   bombsToday: number;
   savedBalls: number;
-  excluded: boolean;
   // 청취자가 황금 복주머니에서 찾은 드래곤볼 수(보여 주기만 한다. 방 구슬이 폭탄으로 줄어도 그대로다). 열쇠는 finder().
   finds?: Record<string, number>;
   notices: string[];
@@ -53,15 +50,14 @@ type Vote = {
   risk: number;
   end: number;
   votes: Record<string, boolean>;
-  basis: Record<string, number>;
   tie: boolean;
 };
+// 폭탄은 떨어진 방에서 투표와 함께 시작해 그 방에서 끝난다.
+// vote가 없거나 from만 있는 것은 방끼리 넘기던 때에 저장된 줄이다(advance가 없앤다).
 type Bomb = {
   id: number;
-  risk: number;
   room: string;
   arrived: number;
-  first: boolean;
   vote?: Vote;
   from?: string;
 };
@@ -76,12 +72,6 @@ export type Game = {
   winner?: string;
   // 서버는 한 번에 방 하나만 진행한다(다른 방은 이름·수량·접속 시각만 안다). 없으면 모든 방을 함께 진행한다.
   only?: string;
-  // 그 방 지갑을 다 읽지 않았다는 표시. 투표를 열거나 피해를 계산할 때 NeedPeople 을 던진다.
-  partial?: boolean;
-};
-export class NeedPeople extends Error {}
-const needPeople = (g: Game) => {
-  if (g.partial) throw new NeedPeople();
 };
 const mine = (g: Game, b: Bomb) =>
   g.only === undefined || (b.room || b.from) === g.only;
@@ -297,14 +287,10 @@ export function play(g: Game, id: string, c: Chat, rand: Random): Answer {
 }
 
 export const BOMB_GAP = 30 * MIN;
-const MAX_RISK = 70;
-// 첫 방의 보정은 전달하지 않는다. 같은 폭탄의 두 번째 방은 반드시 15%다.
-export function freshRisk(wins: number) {
-  return Math.min(MAX_RISK, 10 + 25 * wins);
-}
-export function passedRisk(first: boolean, risk: number) {
-  return first ? 15 : Math.min(MAX_RISK, risk + 10);
-}
+// 새 폭탄의 첫 고가 터질 확률이자, 고가 성공할 때마다 늘어나는 폭(%p).
+const RISK_STEP = 10;
+// 터지면 쌓은 것과 함께 잃는 방 구슬. 0개 밑으로는 내려가지 않는다.
+const BOOM = 2;
 export function register(g: Game, id: string, name: string) {
   if (g.at >= END) throw Error("시즌이 끝났어요.");
   g.rooms[id] ??= {
@@ -313,11 +299,9 @@ export function register(g: Game, id: string, name: string) {
     people: {},
     until: 0,
     bombLeft: BOMB_GAP,
-    freshWins: 0,
     bombDay: day(g.at),
     bombsToday: 0,
     savedBalls: 0,
-    excluded: false,
     notices: [],
     results: [],
   };
@@ -336,64 +320,55 @@ export function current(g: Game, id: string) {
       id: b.id,
       risk: b.vote.risk,
       round: b.vote.round,
-      saved: g.rooms[id].savedBalls,
+      saved: g.rooms[id].savedBalls ?? 0,
       until: b.vote.end,
       tie: b.vote.tie,
       ...counts(b.vote),
     }
     : null;
 }
-function deliver(g: Game, b: Bomb, rand: Random) {
-  const ids = Object.keys(g.rooms).filter((id) =>
-    !g.rooms[id].excluded && id !== b.from
-  );
-  if (!ids.length) return;
-  b.room = ids[Math.floor(rand() * ids.length)];
-  b.arrived = g.at;
-}
-function begin(g: Game, b: Bomb) {
-  needPeople(g);
-  const r = g.rooms[b.room], basis: Record<string, number> = {};
-  b.risk = b.first ? freshRisk(r.freshWins ?? 0) : Math.min(MAX_RISK, b.risk);
-  for (const [user, w] of Object.entries(r.people)) {
-    settle(w, g.at);
-    basis[user] = Math.max(0, w.money + w.gold.length * PRICE);
-  }
-  // 투표 시작 시점의 회차를 보존한다. 시즌 종료 후 대기분은 마지막 날에 속한다.
-  const today = day(Math.min(g.at, END - 1));
+// 1/2 지원 님 "그냥 폭탄이 떨어지고 거기서 그방에서만 고스톱을 하는거야".
+function begin(g: Game, id: string) {
+  const r = g.rooms[id];
+  // 투표 시작 시점의 회차를 보존한다.
+  const today = day(g.at);
   if (r.bombDay !== today) {
     r.bombDay = today;
     r.bombsToday = 0;
   }
   r.savedBalls ??= 0;
-  const round = ++r.bombsToday;
-  // 이 방의 판정만 50%다. b.risk는 다음 방에 넘길 때 쓸 원래 확률이다.
-  const risk = round >= 5 ? 50 : b.risk;
-  b.vote = { end: g.at + 2 * MIN, votes: {}, basis, tie: false, round, risk };
-  const bonusText = round >= 5 ? "\n성공하면 구슬 1개를 쌓아요." : "";
-  const savedText = r.savedBalls
-    ? `\n!스톱으로 ${r.savedBalls}개를 받고, 터지면 쌓은 구슬을 모두 잃어요.`
-    : "";
+  g.bombs.push({
+    id: ++g.serial,
+    room: id,
+    arrived: g.at,
+    vote: {
+      round: ++r.bombsToday,
+      risk: RISK_STEP,
+      end: g.at + 2 * MIN,
+      votes: {},
+      tie: false,
+    },
+  });
   announce(
     r,
-    `오늘 ${round}번째 폭탄!\n2분 안에 !고 또는 !스톱으로 투표해요.\n폭발 확률은 ${risk}%예요.${bonusText}${savedText}`,
+    `폭탄이 떨어졌어요!\n2분 안에 !고 또는 !스톱으로 투표해요.\n!고 하면 드래곤볼이 1개 쌓여요.\n터질 확률은 ${RISK_STEP}%예요.${
+      // 규칙이 바뀌기 전에 쌓아 두고 아직 받지 않은 구슬
+      r.savedBalls ? `\n이미 쌓인 드래곤볼은 ${r.savedBalls}개예요.` : ""}`,
   );
 }
 function finish(g: Game, b: Bomb, go: boolean, rand: Random) {
-  // 터질지 뽑기 전에 확인한다. 뽑은 뒤 다시 읽으면 두 번 뽑게 된다.
-  needPeople(g);
-  const r = g.rooms[b.room], v = b.vote!;
+  const r = g.rooms[b.room], v = b.vote!, id = b.id;
   const pass = go && rand() * 100 >= v.risk;
-  const bonus = v.round >= 5;
-  // 밤이 지나도 이미 쌓은 구슬은 다음 스톱 또는 폭발 때까지 유지한다.
-  const saved = r.savedBalls ?? 0;
-  const claimed = !go ? saved : 0;
+  const saved = (r.savedBalls ?? 0) + (pass ? 1 : 0);
+  // 방송이 꺼졌거나 시즌이 끝났으면 다음 투표를 열지 않고 쌓은 것을 바로 받는다.
+  const more = pass && r.until > g.at && g.at < END;
+  const claimed = more || go && !pass ? 0 : saved;
   const lost = go && !pass ? saved : 0;
-  r.savedBalls = pass ? saved + (bonus ? 1 : 0) : 0;
+  r.savedBalls = more ? saved : 0;
   r.balls += claimed;
   if (r.until > g.at) {
     r.results.push({
-      id: b.id,
+      id,
       kind: pass ? 0 : go ? 1 : 2,
       risk: v.risk,
       round: v.round,
@@ -402,38 +377,44 @@ function finish(g: Game, b: Bomb, go: boolean, rand: Random) {
       lost,
     });
   }
-  if (b.first) r.freshWins = pass ? Math.min(3, (r.freshWins ?? 0) + 1) : 0;
-  if (pass) {
-    b.risk = passedRisk(b.first, b.risk);
-    b.first = false;
-    b.from = b.room;
-    b.room = "";
-    b.arrived = g.at + draft.travel;
-    delete b.vote;
+  if (more) {
+    // 고마다 새 번호라서 앱이 결과와 투표를 하나씩 구별한다.
+    b.id = ++g.serial;
+    b.vote = {
+      round: v.round,
+      risk: Math.min(100, v.risk + RISK_STEP),
+      end: g.at + MIN,
+      votes: {},
+      tie: false,
+    };
     announce(
       r,
-      bonus
-        ? `고 성공!\n폭탄을 넘기고 구슬 1개를 더 쌓았어요.\n스톱하면 ${r.savedBalls}개를 받아요.`
-        : "고 성공!\n폭탄을 넘겼어요.",
+      `고 성공!\n드래곤볼 ${saved}개가 쌓였어요.\n한 번 더 !고 하면 터질 확률은 ${b.vote.risk}%예요.\n!스톱 하면 ${saved}개를 받아요.`,
     );
     return;
   }
-  // 1/1 지원 님 "고에서 터지면 드래곤볼 2개 사라지고 스톱하면 하나만 사라지는거야". 전처럼 마이너스까지 내려간다.
-  const drop = go ? 2 : 1;
-  r.balls -= drop;
-  // 1/1 지원 님 "그 돈 사라지는것도 없애고": 폭탄으로 세뱃돈은 줄지 않는다.
-  const textForRoom = go
-    ? (lost ? `쌓아 둔 구슬 ${lost}개가 모두 사라졌어요.\n` : "") +
-      `방 구슬 ${drop}개를 잃었어요.`
-    : (claimed ? `쌓아 둔 구슬 ${claimed}개를 받았어요.\n` : "") +
-      `방 구슬 ${drop}개를 잃었어요.`;
-  announce(r, textForRoom);
   g.bombs.splice(g.bombs.indexOf(b), 1);
-  const text = `${r.name} 방에서 ${
-    go ? "고를 골라 폭탄이 터졌어요." : "스톱을 골랐어요."
-  }\n남은 폭탄은 ${g.bombs.length}개예요.`;
-  for (const room of Object.values(g.rooms)) {
-    if (room.until > g.at) announce(room, text);
+  if (pass) {
+    announce(r, `고 성공!\n쌓아 둔 드래곤볼 ${claimed}개를 받았어요.`);
+  } else if (!go) {
+    announce(
+      r,
+      claimed
+        ? `스톱!\n쌓아 둔 드래곤볼 ${claimed}개를 받았어요.`
+        : "스톱!\n폭탄이 사라졌어요.",
+    );
+  } else {
+    // 이미 마이너스인 방은 그대로 둔다. 세뱃돈은 줄지 않는다.
+    const drop = Math.max(0, Math.min(BOOM, r.balls));
+    r.balls -= drop;
+    const gone = [
+      lost && `쌓아 둔 드래곤볼 ${lost}개`,
+      drop && `방 드래곤볼 ${drop}개`,
+    ].filter(Boolean).join("와 ");
+    announce(
+      r,
+      "펑!\n폭탄이 터졌어요." + (gone ? `\n${gone}를 잃었어요.` : ""),
+    );
   }
 }
 function vote(g: Game, id: string, c: Chat, go: boolean, rand: Random) {
@@ -449,12 +430,17 @@ function vote(g: Game, id: string, c: Chat, go: boolean, rand: Random) {
 // 시계가 건너뛴 구간도 경계마다 순서대로 처리한다. 투표 중에는 방송 종료와 관계없이 마감한다.
 export function advance(g: Game, to: number, rand: Random) {
   if (to < g.at) return;
+  // 방끼리 넘기던 때의 대기·이동 중 폭탄은 열지 않고 없앤다.
+  g.bombs = g.bombs.filter((b) => b.vote || !mine(g, b));
+  const rooms = Object.entries(g.rooms).filter(([id]) =>
+    g.only === undefined || id === g.only
+  );
   for (;;) {
     const t = g.at;
     for (const b of [...g.bombs]) {
       if (b.vote && b.vote.end <= t && mine(g, b)) {
         const v = b.vote, { go, stop } = counts(v);
-        if (!v.tie && go === stop) {
+        if (!v.tie && go && go === stop) {
           v.tie = true;
           v.end = t + draft.tieWait;
           announce(
@@ -464,72 +450,28 @@ export function advance(g: Game, to: number, rand: Random) {
         } else finish(g, b, !v.tie && go > stop, rand);
       }
     }
-    for (const b of [...g.bombs]) {
-      if (b.vote || !mine(g, b)) continue;
-      if (b.room && t < END && b.arrived + DAY <= t) {
-        const r = g.rooms[b.room];
-        r.excluded = r.until <= t;
-        b.from = b.room;
-        b.room = "";
-        b.arrived = t;
+    // 방별 방송 시간만 누적한다. 투표 중에 시간이 다 되면 그 폭탄이 끝난 뒤 하나만 연다.
+    if (t < END) {
+      const busy = new Set(g.bombs.map((b) => b.room));
+      for (const [id, r] of rooms) {
+        r.bombLeft ??= BOMB_GAP;
+        if (busy.has(id) || r.until <= t || r.bombLeft > 0) continue;
+        r.bombLeft = BOMB_GAP;
+        begin(g, id);
       }
-      if (!b.room) {
-        if (t >= END) g.bombs.splice(g.bombs.indexOf(b), 1);
-        else if (b.arrived <= t) deliver(g, b, rand);
-      }
-    }
-    const busy = new Set(g.bombs.filter((b) => b.vote).map((b) => b.room));
-    const waiting = new Map<string, Bomb>();
-    for (const b of g.bombs) {
-      if (!b.room || b.vote) continue;
-      const prior = waiting.get(b.room);
-      if (
-        !prior || b.arrived < prior.arrived ||
-        (b.arrived === prior.arrived && b.id < prior.id)
-      ) waiting.set(b.room, b);
-    }
-    // 방별 방송 시간만 누적한다. 전달받은 것이 있으면 새 폭탄 대신 한 개만 연다.
-    const rooms = Object.entries(g.rooms).filter(([id]) =>
-      g.only === undefined || id === g.only
-    );
-    for (const [id, r] of rooms) {
-      if (busy.has(id)) continue;
-      let b = waiting.get(id);
-      if (t >= END) {
-        if (b) begin(g, b);
-        continue;
-      }
-      r.bombLeft ??= BOMB_GAP;
-      if (r.until <= t || r.bombLeft > 0) continue;
-      if (!b) {
-        b = { id: ++g.serial, room: id, arrived: t, first: true, risk: 10 };
-        g.bombs.push(b);
-      }
-      r.bombLeft = BOMB_GAP;
-      begin(g, b);
     }
     if (t === to) return;
     let next = t < END ? Math.min(to, END) : to;
     for (const b of g.bombs) {
-      if (!mine(g, b)) continue;
-      if (b.vote) next = Math.min(next, b.vote.end);
-      else if (!b.room) {
-        if (b.arrived > t) next = Math.min(next, b.arrived);
-      } else if (t < END) next = Math.min(next, b.arrived + DAY);
+      if (b.vote && mine(g, b)) next = Math.min(next, b.vote.end);
     }
     if (t < END) {
-      for (const [, r] of rooms) {
-        if (r.until > t && r.bombLeft > 0) {
-          next = Math.min(next, t + r.bombLeft);
-        }
+      const live = rooms.filter(([, r]) => r.until > t);
+      for (const [, r] of live) {
+        if (r.bombLeft > 0) next = Math.min(next, t + r.bombLeft);
       }
-      for (const [, r] of rooms) {
-        if (r.until > t) {
-          r.bombLeft = Math.max(
-            0,
-            (r.bombLeft ?? BOMB_GAP) - (Math.min(next, r.until) - t),
-          );
-        }
+      for (const [, r] of live) {
+        r.bombLeft = Math.max(0, r.bombLeft - (Math.min(next, r.until) - t));
       }
     }
     g.at = next;
@@ -537,7 +479,6 @@ export function advance(g: Game, to: number, rand: Random) {
 }
 export function presence(g: Game, id: string, until: number, rand: Random) {
   const r = g.rooms[id];
-  if (until > g.at) r.excluded = false;
   if (r.until <= g.at) {
     r.notices = [];
     r.results = [];

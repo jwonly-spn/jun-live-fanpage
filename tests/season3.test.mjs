@@ -17,11 +17,6 @@ function setup(){
 const chat=(g,text,rand=mid,id='a',user='u',dj=false,nickname='달빛먼치')=>play(g,id,{text,user,dj,nickname},rand);
 const tick=(g,t)=>advance(g,t,mid);
 const live=(g,id,until=END)=>presence(g,id,until,mid);
-function drop(g,room='a',wait=0,risk=10){
-  g.rooms[room].bombLeft=wait;
-  g.bombs.push({id:++g.serial,arrived:g.at,room,risk,first:risk===10});
-  tick(g,g.at);
-}
 test('소원은 계정마다 시즌에 한 번, 남긴 방에만 일반 복주머니 5개',()=>{
   const g=setup();
   for(const text of ['!소원','!소원   ','!소원 \u200bㅤ⠀','!소원 \u202eabc']){
@@ -99,157 +94,160 @@ test('1등 방과 차이가 없으면 황금 한 개에 드래곤볼 10%',()=>{
   w.gold=[START+1];g.rooms.b.balls=1;
   assert.equal(chat(g,'!황금복주머니',()=>0.1).found,0);
 });
-test('방별 30분, 새 폭탄 고 성공 때 10·35·60·70%와 스톱 초기화',()=>{
-  const g=setup();
-  tick(g,START+DAY);
-  assert.equal(g.serial,0);
-  const from=g.at;
-  live(g,'a');
-  for(const [i,risk] of [10,35,60,70,50,50].entries()){
-    const at=from+(i+1)*30*M;
-    tick(g,at-1);assert.equal(current(g,'a'),null);
-    tick(g,at);live(g,'a');
-    assert.equal(current(g,'a').risk,risk);
-    chat(g,i===4?'!스톱':'!고');chat(g,i===4?'!스톱':'!고');
-    advance(g,at+2*M,high);
-    assert.equal(current(g,'a'),null);
-  }
-  assert.equal(g.serial,6);
-  assert.equal(g.rooms.a.freshWins,1);
-  assert.equal(g.bombs.length,5);
-  assert.ok(g.bombs.every(b=>!b.first&&b.risk===15));
-});
-test('5번째부터 방마다 성공할 때 한 개씩 쌓고 스톱으로 딱 한 번 받음 · 스톱은 방 구슬 1개만 잃고 세뱃돈은 그대로',()=>{
-  const g=setup();live(g,'a');
-  chat(g,'!아이템');const r=g.rooms.a,w=r.people.u;
-  r.balls=10;
-  for(let i=1;i<=7;i++){
-    tick(g,START+i*30*M);live(g,'a');
+// a 방에 폭탄이 막 떨어진 때
+function bombed(balls=10,until=END){
+  const g=setup();live(g,'a',until);g.rooms.a.balls=balls;tick(g,g.at+30*M);
+  assert.equal(current(g,'a').risk,10);
+  return g;
+}
+const go=(g,rand=high)=>{chat(g,'!고');advance(g,current(g,'a').until,rand);};
+test('고 할 때마다 10→20→…→100%, 첫 투표 2분·다음부터 1분, 새 폭탄은 다시 10%',()=>{
+  const g=bombed(),r=g.rooms.a,ids=new Set();
+  for(let i=1;i<=10;i++){
     const v=current(g,'a');
-    assert.equal(v.round,i);
-    assert.equal(v.risk,[10,35,60,70,50,50,50][i-1]);
-    assert.equal(v.saved,Math.max(0,i-5));
-    if(i===5)w.money=1000000;
-    if(i===7)assert.match(chat(g,'!키우기').text,/받을 구슬은 2개/);
-    chat(g,'!고');chat(g,i===7?'!스톱':'!고');
-    advance(g,g.at+2*M,i<=4?high:mid);
-    assert.equal(r.savedBalls,i<5||i===7?0:i-4);
-    assert.equal(r.balls,i===7?11:10);
-    assert.equal(standings(g).rooms[0].slots,i===7?11:10);
+    assert.deepEqual([v.risk,v.round,v.saved,v.until-g.at],[i*10,1,i-1,i===1?2*M:M]);
+    ids.add(v.id);
+    chat(g,'!고');tick(g,v.until-1);assert.equal(current(g,'a').id,v.id);
+    advance(g,v.until,()=>i<10?i/10:.9999);
+    assert.equal(r.results.at(-1).id,v.id);assert.equal(r.results.at(-1).kind,i<10?0:1);
   }
-  assert.equal(r.results.at(-1).claimed,2);
-  assert.equal(r.results.at(-1).saved,0);
-  assert.equal(w.money,1000000);
-  assert.equal(g.rooms.b.bombsToday,0);
-  tick(g,START+240*M);chat(g,'!스톱');tick(g,g.at+2*M);
-  assert.equal(r.balls,10);assert.equal(w.money,1000000);
-  assert.equal(r.results.at(-1).claimed,0);
+  assert.equal(ids.size,10,'고마다 번호가 달라 결과가 겹치지 않는다');
+  assert.equal(current(g,'a'),null);assert.equal(r.bombsToday,1);assert.equal(r.balls,8);
+  tick(g,START+60*M-1);assert.equal(current(g,'a'),null);tick(g,START+60*M);
+  assert.deepEqual([current(g,'a').risk,current(g,'a').round,r.savedBalls],[10,2,0]);
+  chat(g,'!고');advance(g,g.at+2*M,()=>.0999);assert.equal(r.results.at(-1).kind,1);
 });
-test('세 번째 고가 터지면 쌓은 두 개 전부 소멸, 방 구슬 10→8, 세뱃돈은 그대로',()=>{
-  const g=setup();live(g,'a');
-  const r=g.rooms.a;r.balls=10;r.bombsToday=4;
-  chat(g,'!아이템');chat(g,'!아이템',mid,'a','away');
-  r.people.u.money=1000000;r.people.away.money=500000;
-  for(let i=1;i<=3;i++){
-    tick(g,START+i*30*M);
-    assert.equal(current(g,'a').risk,50);
-    chat(g,'!고');advance(g,g.at+2*M,i===3?()=>.499999:mid);
-  }
-  assert.equal(r.savedBalls,0);assert.equal(r.balls,8);
-  assert.equal(r.results.at(-1).lost,2);
-  assert.equal(r.people.u.money,1000000);
-  assert.equal(r.people.away.money,500000);
-  tick(g,START+120*M);chat(g,'!스톱');tick(g,g.at+2*M);
-  assert.equal(r.balls,7);assert.equal(r.results.at(-1).claimed,0);
-});
-test('받은 폭탄도 오늘 다섯 번째면 50%, 다음 방으로는 원래 15→25% 순서가 이어짐',()=>{
-  const g=setup();live(g,'a');g.rooms.a.bombsToday=4;
-  drop(g,'a',0,15);
-  assert.equal(current(g,'a').risk,50);
-  chat(g,'!고');tick(g,g.at+2*M+1000);
-  assert.equal(g.rooms.a.savedBalls,1);
-  assert.equal(g.bombs[0].risk,25);
-  live(g,'a',g.at);live(g,'b');tick(g,g.at+30*M);
-  assert.equal(current(g,'b').risk,25);
-  assert.equal(current(g,'b').round,1);
-  assert.equal(current(g,'b').saved,0);
-});
-test('투표 중 자정과 앱 재접속에도 판정은 한 번, 다음 날 1회부터 다시 계산',()=>{
-  const g=setup();tick(g,START+DAY-M);live(g,'a');
-  const r=g.rooms.a;r.bombsToday=4;drop(g);
-  chat(g,'!고');tick(g,START+DAY);live(g,'a');
-  assert.equal(current(g,'a').round,5);
-  tick(g,START+DAY+M);
-  assert.equal(r.savedBalls,1);
-  assert.equal(g.bombs[0].risk,15);
-  tick(g,START+DAY+29*M);
-  assert.equal(current(g,'a').round,1);
-  assert.equal(current(g,'a').risk,35);
+test('고는 1개씩 쌓고 스톱은 쌓은 만큼 딱 한 번 받는다, 첫 스톱은 그대로',()=>{
+  const g=bombed(),r=g.rooms.a;
+  go(g);go(g);
+  assert.equal(r.balls,10,'받기 전에는 방 구슬이 아니다');assert.equal(r.savedBalls,2);
+  assert.match(chat(g,'!키우기').text,/받을 구슬은 2개/);
+  assert.equal(r.notices.at(-1),'고 성공!\n드래곤볼 2개가 쌓였어요.\n한 번 더 !고 하면 터질 확률은 30%예요.\n!스톱 하면 2개를 받아요.');
+  const id=current(g,'a').id;
+  chat(g,'!스톱');tick(g,current(g,'a').until);
+  assert.equal(r.balls,12);assert.equal(r.savedBalls,0);assert.equal(g.bombs.length,0);
+  assert.deepEqual(r.results.at(-1),{id,kind:2,risk:30,round:1,saved:0,claimed:2,lost:0});
+  assert.equal(r.notices.at(-1),'스톱!\n쌓아 둔 드래곤볼 2개를 받았어요.');
+  tick(g,START+60*M);
+  assert.equal(r.notices.at(-1),'폭탄이 떨어졌어요!\n2분 안에 !고 또는 !스톱으로 투표해요.\n!고 하면 드래곤볼이 1개 쌓여요.\n터질 확률은 10%예요.');
   chat(g,'!스톱');tick(g,g.at+2*M);
-  assert.equal(r.balls,0);assert.equal(r.savedBalls,0);
+  assert.equal(r.balls,12);assert.equal(r.results.at(-1).claimed,0);assert.doesNotMatch(r.notices.at(-1),/0개|받았/);
 });
-test('보정 70%에서 폭발하면 즉시 구슬 차감, 다음 새 폭탄 10%',()=>{
-  const g=setup();live(g,'a');g.rooms.a.freshWins=3;
-  tick(g,START+30*M);chat(g,'!고');advance(g,g.at+2*M,()=>.69999);
-  assert.equal(g.rooms.a.balls,-2);
-  tick(g,START+60*M);assert.equal(current(g,'a').risk,10);
-});
-test('같은 폭탄이 넘어갈 때 두 번째는 15%, 다음은 10%포인트씩 최대 70%',()=>{
-  const g=setup();
-  g.rooms.a.freshWins=3;g.rooms.b.freshWins=2;
-  let id='a';
-  for(const [i,risk] of [70,15,25,35,45,55,65,70,70].entries()){
-    if(i===8)tick(g,START+DAY);
-    live(g,id);
-    advance(g,g.at+g.rooms[id].bombLeft,high);
-    const v=current(g,id);
-    assert.equal(v.id,1);assert.equal(v.risk,risk);
-    chat(g,'!고',mid,id);advance(g,g.at+2*M,()=>.70);
-    live(g,id,g.at);
-    advance(g,g.at+1000,high);
-    id=id==='a'?'b':'a';
+test('터지면 쌓은 것 전부와 방 구슬 2개, 0 밑으로는 안 내려가고 마이너스 방은 그대로',()=>{
+  for(const [balls,after] of [[10,8],[2,0],[1,0],[0,0],[-4,-4]])for(const k of [0,2]){
+    const g=bombed(balls),r=g.rooms.a;chat(g,'!아이템');r.people.u.money=1000000;
+    for(let i=0;i<k;i++)go(g);
+    go(g,zero);
+    assert.equal(r.balls,after);assert.equal(r.savedBalls,0);assert.equal(g.bombs.length,0);
+    assert.deepEqual([r.results.at(-1).kind,r.results.at(-1).lost,r.results.at(-1).claimed],[1,k,0]);
+    const drop=balls-after,lost=[k&&`쌓아 둔 드래곤볼 ${k}개`,drop&&`방 드래곤볼 ${drop}개`].filter(Boolean).join('와 ');
+    assert.equal(r.notices.at(-1),'펑!\n폭탄이 터졌어요.'+(lost?`\n${lost}를 잃었어요.`:''));
+    assert.equal(r.people.u.money,1000000,'세뱃돈은 줄지 않는다');
   }
-  assert.equal(g.rooms.b.freshWins,2);
-  assert.equal(g.rooms.a.freshWins,3);
-  assert.equal(g.serial,1);
 });
-test('오프라인 누적 10+20분, 중복 표, 종료 뒤 동점과 DJ 최종 선택, 대기 폭탄은 다음 30분에 투표',()=>{
-  const g=setup();drop(g,'a',30*M);drop(g,'a',30*M);
-  live(g,'a',START+10*M);tick(g,START+60*M);live(g,'a');
-  tick(g,START+80*M-1);assert.equal(current(g,'a'),null);
-  tick(g,g.at+1);chat(g,'!고');chat(g,'!고');chat(g,'!스톱',mid,'a','dj',true);
-  assert.equal(current(g,'a').go,1);assert.equal(current(g,'a').stop,1);
-  tick(g,g.at+2*M);assert.ok(current(g,'a').tie);chat(g,'!고');
-  assert.ok(current(g,'a').tie);chat(g,'!고',mid,'a','dj',true);
-  assert.equal(current(g,'a'),null);
-  tick(g,g.at+1000);assert.equal(g.bombs[0].room,'b');assert.equal(g.bombs[0].risk,15);
-  tick(g,START+110*M-1);assert.equal(current(g,'a'),null);
-  tick(g,g.at+1);assert.equal(current(g,'a').id,2);assert.equal(current(g,'a').go,0);
-  live(g,'a',g.at);tick(g,START+112*M+10000);assert.equal(g.bombs.length,1);
+test('표가 하나도 없으면 DJ를 기다리지 않고 바로 스톱, 쌓은 것은 받는다',()=>{
+  for(const k of [0,2]){
+    const g=bombed(3),r=g.rooms.a;for(let i=0;i<k;i++)go(g);
+    tick(g,current(g,'a').until);
+    assert.equal(current(g,'a'),null);assert.equal(g.bombs.length,0);assert.equal(r.balls,3+k);
+    assert.equal(r.results.at(-1).kind,2);assert.doesNotMatch(r.notices.join(' '),/동점/);
+  }
 });
-test('24시간 미투표는 피해 없이 확률을 유지해 재배정, 복귀하면 다시 후보',()=>{
-  const g=setup();drop(g,'a',30*M,35);
-  tick(g,START+DAY);assert.equal(g.bombs[0].room,'b');assert.equal(g.bombs[0].risk,35);
-  assert.ok(g.rooms.a.excluded);live(g,'a');assert.ok(!g.rooms.a.excluded);
+test('동점이면 DJ가 10초 안에 고르고, 안 고르면 스톱 · 같은 사람은 마지막 표 하나',()=>{
+  for(const pick of ['!고','!스톱',null]){
+    const g=bombed(),r=g.rooms.a;go(g);
+    chat(g,'!스톱');chat(g,'!고');chat(g,'!고');chat(g,'!스톱',mid,'a','dj',true);
+    assert.deepEqual([current(g,'a').go,current(g,'a').stop],[1,1]);
+    tick(g,current(g,'a').until);
+    const v=current(g,'a');assert.ok(v.tie);assert.equal(v.until,g.at+10000);
+    assert.match(chat(g,'!고').text,/DJ의 결정/);
+    if(pick)chat(g,pick,high,'a','dj',true);else tick(g,v.until);
+    if(pick==='!고')assert.deepEqual([current(g,'a').risk,current(g,'a').tie,r.savedBalls],[30,false,2]);
+    else {assert.equal(current(g,'a'),null);assert.equal(r.balls,11);}
+  }
 });
-test('투표 시작 기준액, 미접속자 음수와 구슬 차감, 종료 직후 남은 수',()=>{
-  const g=setup();live(g,'a');live(g,'b');
-  chat(g,'!아이템');const w=g.rooms.a.people.u;w.gold=[START+DAY,START+DAY];
-  drop(g,'a',0,100);drop(g,'b');
-  chat(g,'!황금복주머니',high);chat(g,'!고',mid,'a','dj',true);tick(g,START+2*M);
-  assert.equal(w.money,0);assert.equal(g.rooms.a.balls,-2);
-  assert.match(g.rooms.b.notices.join(' '),/남은 폭탄은 1개/);
-  tick(g,g.at+10000);assert.equal(g.bombs.length,0);
-  assert.equal(g.rooms.a.balls,-2);
+test('폭탄은 그 방에서만: 다른 방은 구슬·알림·폭탄이 하나도 바뀌지 않는다',()=>{
+  const g=setup();live(g,'b',START+M);tick(g,START+M);g.rooms.b.balls=5;
+  const before=JSON.stringify(g.rooms.b);
+  live(g,'a');
+  for(const end of ['!스톱','!고',null]){
+    tick(g,g.at+g.rooms.a.bombLeft);go(g);go(g);
+    if(end)chat(g,end);advance(g,current(g,'a').until,zero);
+    assert.equal(g.bombs.length,0);
+  }
+  assert.equal(g.rooms.a.results.length,9);
+  assert.equal(JSON.stringify(g.rooms.b),before);
+  assert.doesNotMatch(g.rooms.a.notices.join(' '),/남은 폭탄|넘/);
+  // 두 방이 함께 방송해도 저마다 자기 폭탄 하나씩
+  const two=setup();live(two,'a');live(two,'b');tick(two,START+30*M);
+  assert.deepEqual(two.bombs.map(b=>b.room),['a','b']);
+  chat(two,'!고');const b=JSON.stringify(two.rooms.b),vote=JSON.stringify(current(two,'b'));
+  chat(two,'!고',mid,'a','u2');assert.equal(JSON.stringify(two.rooms.b),b);assert.equal(JSON.stringify(current(two,'b')),vote);
+  advance(two,START+32*M,zero);
+  assert.equal(two.rooms.b.balls,0);assert.equal(two.rooms.b.results.at(-1).kind,2);assert.doesNotMatch(two.rooms.b.notices.join(' '),/펑|먼치 /);
 });
-test('마감 직전 이동은 사라지고 이미 시작한 투표는 끝까지, 양수만 추첨',()=>{
-  const g=setup();tick(g,END-2*M-500);live(g,'a',END+DAY);live(g,'b',END+DAY);
-  drop(g);chat(g,'!고');tick(g,END-1000);drop(g,'b');
-  g.rooms.b.balls=-1;g.rooms.a.balls=4;
-  tick(g,END);assert.equal(g.bombs.length,1);assert.throws(()=>draw(g,zero));
-  assert.match(chat(g,'!세배').text,/끝났/);tick(g,END+3*M);
-  assert.deepEqual(standings(g).rooms.map(r=>r.slots),[4,0]);assert.equal(draw(g,high),'먼치');
-  assert.equal(draw(g,()=>{throw Error('재추첨');}),'먼치');
+test('방송 30분마다 한 번: 방송이 없던 시간은 빼고, 아무도 투표하지 않아도 몰리거나 빠지지 않는다',()=>{
+  const g=setup(),r=g.rooms.a;
+  live(g,'a',START+10*M);tick(g,START+60*M);assert.equal(r.bombLeft,20*M);
+  live(g,'a');tick(g,START+80*M-1);assert.equal(g.serial,0);tick(g,START+80*M);assert.ok(current(g,'a'));
+  const h=setup();live(h,'a');tick(h,START+DAY-1);
+  assert.equal(h.serial,47);assert.equal(h.rooms.a.bombsToday,47);assert.equal(h.rooms.a.balls,0);
+});
+test('고가 이어지는 동안에도 30분은 흐르고, 시간이 되어도 겹쳐 열지 않고 끝난 뒤 하나만',()=>{
+  const g=bombed(),r=g.rooms.a;
+  for(let i=0;i<9;i++)go(g);
+  assert.equal(g.at,START+40*M);assert.equal(r.bombLeft,20*M);
+  tick(g,g.at+M);assert.equal(r.balls,19);tick(g,START+60*M);assert.equal(r.bombsToday,2);
+  // 투표 중에 시간이 먼저 다 된 경우
+  r.bombLeft=30000;go(g);
+  assert.equal(r.bombLeft,0);assert.equal(g.bombs.length,1);assert.equal(r.bombsToday,2);assert.equal(current(g,'a').risk,20);
+  chat(g,'!스톱');tick(g,current(g,'a').until);
+  assert.equal(g.bombs.length,1);assert.deepEqual([current(g,'a').risk,r.bombsToday,r.bombLeft],[10,3,30*M]);
+  tick(g,g.at+30*M-1);assert.equal(r.bombsToday,3);assert.equal(g.bombs.length,0);
+  tick(g,g.at+1);assert.equal(r.bombsToday,4);
+});
+test('투표 중 자정이 지나도 판정은 한 번, 오늘 횟수는 다음 날 1번부터',()=>{
+  const g=setup(),r=g.rooms.a;tick(g,START+DAY-31*M);live(g,'a');tick(g,START+DAY-M);
+  chat(g,'!고');advance(g,START+DAY+M,high);assert.equal(r.savedBalls,1);assert.equal(current(g,'a').round,1);
+  live(g,'a');tick(g,START+DAY+2*M);assert.equal(r.balls,1);assert.equal(r.results.length,2);
+  assert.equal(r.bombDay,0);tick(g,START+DAY+29*M);assert.deepEqual([r.bombDay,r.bombsToday],[1,1]);
+});
+test('옛 대기 폭탄과 이동 중 폭탄은 열지 않고 없애고, 진행 중이던 옛 투표는 새 규칙으로 끝난다',()=>{
+  const old=()=>{
+    const g=setup(),r=g.rooms.a;Object.assign(r,{freshWins:2,excluded:false,balls:-3,bombsToday:5,savedBalls:1});
+    const row={first:true,arrived:START};
+    g.bombs=[{id:1,room:'a',risk:50,...row,vote:{round:5,risk:50,end:START+M,votes:{u:true},basis:{u:0},tie:false}},
+      {id:2,room:'a',risk:15,...row},{id:3,room:'',from:'a',risk:25,...row},{id:4,room:'b',risk:15,...row}];
+    g.serial=4;return g;
+  };
+  const g=old(),r=g.rooms.a;live(g,'a');
+  assert.deepEqual(g.bombs.map(b=>b.id),[1]);
+  advance(g,START+M,high);
+  assert.deepEqual([current(g,'a').risk,current(g,'a').saved,current(g,'a').round],[60,2,5]);
+  chat(g,'!스톱');tick(g,g.at+M);assert.equal(r.balls,-1);assert.equal(g.bombs.length,0);
+  // 서버처럼 방 하나만 진행하면 다른 방 폭탄은 그 방 차례까지 그대로 둔다
+  const one=old();one.only='a';tick(one,START+1);assert.deepEqual(one.bombs.map(b=>b.id),[1,4]);
+  const off=old();advance(off,START+DAY,zero);assert.equal(off.rooms.a.balls,-3);assert.equal(off.bombs.length,0);
+  const end=old();advance(end,END+DAY,high);assert.equal(end.bombs.length,0);assert.equal(end.rooms.a.balls,-1);
+  // 옛날에 쌓아 두고 아직 받지 않은 구슬은 다음 폭탄에서 이어진다
+  const kept=setup(),k=kept.rooms.a;k.savedBalls=2;live(kept,'a');tick(kept,START+30*M);
+  assert.match(k.notices.at(-1),/\n이미 쌓인 드래곤볼은 2개예요\.$/);
+  tick(kept,kept.at+2*M);assert.equal(k.balls,2);assert.equal(k.savedBalls,0);
+});
+test('방송이 꺼지면 고가 성공해도 바로 받고 끝, 시즌 끝에도 멈추지 않고 정리',()=>{
+  const g=bombed(10,START+31*M);chat(g,'!고');advance(g,START+40*M,high);
+  assert.equal(g.bombs.length,0);assert.equal(g.rooms.a.balls,11);assert.equal(g.rooms.a.savedBalls,0);
+  const boom=bombed(10,START+31*M);chat(boom,'!고');advance(boom,START+40*M,zero);assert.equal(boom.rooms.a.balls,8);
+  // 마감 1분 전에 떨어진 폭탄: 마감 뒤 한 번 판정하고 받고 끝난다
+  const e=setup();tick(e,END-31*M);live(e,'a',END+DAY);tick(e,END-M);
+  assert.equal(current(e,'a').risk,10);
+  tick(e,END);assert.match(chat(e,'!세배').text,/끝났/);assert.equal(standings(e).final,false);assert.throws(()=>draw(e,zero));
+  chat(e,'!고');advance(e,END+DAY,high);
+  assert.equal(e.bombs.length,0);assert.equal(e.rooms.a.balls,1);assert.equal(e.rooms.a.bombsToday,1);
+  assert.equal(e.rooms.a.notices.at(-1),'고 성공!\n쌓아 둔 드래곤볼 1개를 받았어요.');
+  assert.deepEqual([e.rooms.a.results.at(-1).kind,e.rooms.a.results.at(-1).claimed],[0,1]);
+  e.rooms.b.balls=-1;assert.deepEqual(standings(e).rooms.map(r=>r.slots),[1,0]);
+  assert.equal(draw(e,high),'먼치');assert.equal(draw(e,()=>{throw Error('재추첨');}),'먼치');
   const empty=setup();tick(empty,END);assert.equal(draw(empty,zero),null);
 });
 
@@ -319,7 +317,7 @@ test('가상 PostgreSQL과 서명 요청 · 두 앱 동시 수신 및 재시도,
   }finally{await d.db.close()}
 });
 
-test('여러 방이 동시에 해도 서로 막지 않고, 한 청취자가 두 방에서 동시에 세배하면 한 번만',pg,async()=>{
+test('여러 방이 동시에 해도 서로 막지 않고, 한 청취자가 두 방에서 동시에 세배하면 횟수를 차례로 센다',pg,async()=>{
   const w=await rooms(8);
   try{
     const devs=['1','2','3','4','5','6','7','8'];
@@ -327,54 +325,71 @@ test('여러 방이 동시에 해도 서로 막지 않고, 한 청취자가 두 
     assert.ok(all.every(r=>/1\/50회/.test(r.answer.text)));
     assert.equal((await w.rows('select count(*)::int as n from public.kg_s3_wallet'))[0].n,48);
     const same=await Promise.all(['1','2'].map(dev=>w.say(dev,'!세배',START+2000,{user:9999})));
-    assert.equal(same.filter(r=>/1\/50회/.test(r.answer.text)).length,1);
-    assert.equal(same.filter(r=>/초 뒤/.test(r.answer.text)).length,1);
+    assert.deepEqual(same.map(r=>r.answer.text.match(/(\d+)\/50회/)[1]).sort(),['1','2']);
     const wish=await Promise.all(['3','4'].map(dev=>w.say(dev,'!소원 건강',START+2000,{user:9999})));
     assert.equal(wish.filter(r=>/5개/.test(r.answer.text)).length,1);
     await assert.rejects(serve(w.store,'새방',{event:EVENT(99999),user:7,text:'!시즌3참가',dj:true,name:'먼치1'},START+3000,mid),/이미 참가한 이름/);
   }finally{await w.db.close()}
 });
 
-test('폭탄이 다른 방으로 넘어가 판정되고, 결과와 피해가 방별 저장에서도 같음',pg,async()=>{
+test('폭탄 고스톱이 저장을 거쳐도 그 방에서만 이어지고, 다른 방 줄은 그대로',pg,async()=>{
   const w=await rooms(2);
   try{
-    await w.say('1','!세배',START+1000,{user:1,rand:zero});
-    await w.db.exec("update public.kg_s3_wallet set money=1000000");
-    await w.say('2','!세배',START+1000,{user:2,rand:zero});
-    await w.db.exec("update public.kg_s3_wallet set money=1000000");
-    let first=null;const notes={1:[],2:[]},results={1:[],2:[]};
-    const see=(d,r,t)=>{notes[d].push(...r.notices);results[d].push(...r.results);if(r.vote&&!first)first={d,...r.vote,t};};
-    await onAir(w,['1'],START,START+30*M+10000,mid,see);
-    assert.equal(first.d,'1');assert.equal(first.risk,10);assert.equal(first.round,1);
-    const t=START+31*M;
-    await w.say('1','!고',t,{user:1});
-    // 투표 중 방송이 끝나도(더 묻지 않아도) 2분 뒤 받은 표로 판정하고 다른 방으로 보낸다
-    await sweep(w.store,START+33*M,high);
-    let bomb=(await w.rows('select b.*,r.name from public.kg_s3_bomb b join public.kg_s3_room r on r.id=b.room'))[0];
-    assert.equal(bomb.name,'먼치2');assert.equal(bomb.risk,15);assert.equal(bomb.vote,null);
-    assert.equal((await w.rows('select money::int as m from public.kg_s3_wallet w join public.kg_s3_room r on r.id=w.room where r.name=$1',['먼치1']))[0].m,1000000);
-    await onAir(w,['2'],START+40*M,START+70*M+20000,mid,see);
-    assert.equal((await w.rows('select vote from public.kg_s3_bomb'))[0].vote.risk,15);
-    await w.say('2','!고',START+71*M,{user:2});
-    await onAir(w,['1','2'],START+71*M+1000,START+73*M,zero,see);
-    assert.equal(results[2].at(-1).kind,1);
-    assert.match(notes[2].join(' '),/20%/);assert.match(notes[1].join(' '),/먼치2 방에서 고를 골라 폭탄이 터졌어요\.\n남은 폭탄은 0개/);
-    const after=await w.rows('select r.name,r.balls,w.money::int as money from public.kg_s3_wallet w join public.kg_s3_room r on r.id=w.room order by r.name');
-    assert.deepEqual(after,[{name:'먼치1',balls:0,money:1000000},{name:'먼치2',balls:-1,money:800000}]);
+    const room=async n=>(await w.rows('select * from public.kg_s3_room where name=$1',['먼치'+n]))[0];
+    await w.db.exec("update public.kg_s3_room set balls=5");
+    const other=JSON.stringify(await room(2)),notes=[],results=[];let last;
+    const see=(d,r)=>{last=r;notes.push(...r.notices);results.push(...r.results);};
+    await onAir(w,['1'],START,START+30*M+20000,mid,see);
+    assert.equal(last.solo,true);assert.equal(last.bombs,1);assert.deepEqual([last.vote.risk,last.vote.round,last.vote.saved],[10,1,0]);
+    assert.equal((await w.say('1','!고',last.at+1000,{user:5})).vote.go,1);
+    await onAir(w,['1'],last.at+20000,last.vote.until+20000,high,see);
+    assert.deepEqual([last.vote.risk,last.vote.saved,last.saved,last.balls,last.wait],[20,1,1,5,1000]);
+    await w.say('1','!고',last.at+1000,{user:1});
+    await onAir(w,['1'],last.at+20000,last.vote.until+20000,high,see);
+    await w.say('1','!스톱',last.at+1000,{user:1});
+    await onAir(w,['1'],last.at+20000,last.vote.until+20000,high,see);
+    assert.deepEqual([last.vote,last.saved,last.balls,last.bombs],[null,0,7,1]);
+    assert.ok(last.left>20*M);assert.equal(last.wait,10000);
+    assert.deepEqual(results.map(r=>[r.kind,r.risk,r.saved,r.claimed]),[[0,10,1,0],[0,20,2,0],[2,30,0,2]]);
+    assert.equal(new Set(results.map(r=>r.id)).size,3);assert.ok(results.every(r=>Number.isSafeInteger(r.id)));
+    assert.equal(notes.length,4);
+    assert.deepEqual(await w.rows('select * from public.kg_s3_bomb'),[]);assert.deepEqual(await w.rows('select * from public.kg_s3_notice'),[]);
+    assert.equal(JSON.stringify(await room(2)),other);
   }finally{await w.db.close()}
 });
 
-test('터질지는 한 번만 뽑음: 지갑을 다시 읽어도 확률이 바뀌지 않음',pg,async()=>{
+test('배포 전 저장된 줄: 대기·이동 중 폭탄은 사라지고 진행 중 투표는 새 규칙으로 끝난다',pg,async()=>{
+  const w=await rooms(3);
+  try{
+    const ids=Object.fromEntries((await w.rows('select id,name from public.kg_s3_room')).map(r=>[r.name.at(-1),r.id]));
+    await w.db.exec("update public.kg_s3_room set balls=-4, basis='{\"u\":1}', state=jsonb_set(state #- '{play,savedBalls}','{play,freshWins}','3')");
+    const bomb=(id,room,from,vote)=>w.db.query('insert into public.kg_s3_bomb(id,room,from_room,risk,first,arrived,vote) values($1,$2,$3,15,false,$4,$5)',[id,room,from,START,vote]);
+    await bomb(1,ids[1],ids[2],{round:2,risk:35,end:START+60000,votes:{x:true},tie:false});
+    await bomb(2,ids[1],ids[3],null);await bomb(3,null,ids[2],null);await bomb(4,ids[3],null,null);
+    const r=await w.pulse('1',START+30000);
+    assert.deepEqual([r.vote.risk,r.vote.go,r.balls,r.saved],[35,1,-4,0]);
+    const left=async()=>(await w.rows('select id from public.kg_s3_bomb order by id')).map(b=>Number(b.id));
+    assert.deepEqual(await left(),[1,3,4]);
+    await sweep(w.store,START+61000,zero);assert.deepEqual(await left(),[],'보낸 방·받은 방이 물어 오지 않아도 밀린 방송 시간을 진행할 때 없어진다');
+    assert.equal((await w.pulse('3',START+70000)).vote,null);
+    assert.deepEqual((await w.rows('select balls from public.kg_s3_room')).map(r=>r.balls),[-4,-4,-4]);
+  }finally{await w.db.close()}
+});
+
+test('터질지는 한 번만 뽑고, 방송이 꺼지면 고 성공분을 바로 받는다',pg,async()=>{
   const w=await rooms(2);
   try{
-    await w.say('1','!세배',START+1000,{user:1,rand:zero});
-    await onAir(w,['1'],START,START+30*M+10000);
-    await w.say('1','!고',START+31*M,{user:1});
+    await onAir(w,['1','2'],START,START+30*M+20000);
+    for(const dev of ['1','2'])await w.say(dev,'!고',START+31*M,{user:Number(dev)});
     let draws=0;
     await w.pulse('1',START+31*M+25000);await w.pulse('1',START+31*M+50000);
-    await w.pulse('1',START+32*M+10000,()=>{draws++;return 0;});
+    await w.pulse('1',START+32*M+10000,()=>{draws++;return .5;});
     assert.equal(draws,1);
-    assert.equal((await w.rows('select balls from public.kg_s3_room where name=$1',['먼치1']))[0].balls,-1);
+    // 2번 방은 더 묻지 않았다
+    await sweep(w.store,START+32*M+20000,high);
+    const rows=await w.rows('select balls,state from public.kg_s3_room order by name');
+    assert.deepEqual(rows.map(r=>[r.balls,r.state.savedBalls]),[[0,1],[1,0]]);
+    assert.equal((await w.rows('select id from public.kg_s3_bomb')).length,1);
   }finally{await w.db.close()}
 });
 
@@ -384,10 +399,10 @@ test('방송이 모두 꺼져도 마감과 마지막 판정이 끝나고, 운영
     const from=END-3*60*M;
     await w.say('1','!세배',from+1000,{user:1,rand:zero});
     await onAir(w,['1'],from,from+30*M+10000);
-    await w.say('1','!고',from+31*M,{user:1});
+    await w.say('1','!스톱',from+31*M,{user:1});
     await sweep(w.store,from+33*M,high);
-    // 마감 5초 전까지 방송하고 끔: 대기 폭탄이 있는 채로 마감
-    await onAir(w,['2'],END-5*M,END-5000);
+    // 마감 1분 전에 폭탄이 떨어지고 5초 전에 방송을 끔: 투표 중인 채로 마감
+    await onAir(w,['2'],END-31*M,END-5000);
     assert.equal((await w.store.s3Board(END+1000,END)).final,false);
     const ask=(b,t,rand=zero)=>admin(w.store,b,t,rand);
     let v=await ask({action:'view'},END+1000);
@@ -477,7 +492,7 @@ test('청취자마다 모은 드래곤볼: !아이템에 나오고, 방 구슬�
   assert.equal(r.balls,4);
   assert.match(chat(g,'!아이템').text,/드래곤볼 3개\n/);assert.match(chat(g,'!아이템',mid,'a','v').text,/드래곤볼 1개\n/);
   assert.match(chat(g,'!아이템',mid,'b').text,/드래곤볼 0개\n/,'방마다 따로 센다');
-  live(g,'a');drop(g);chat(g,'!고');advance(g,g.at+2*M,zero);
+  live(g,'a');tick(g,g.at+30*M);chat(g,'!고');advance(g,g.at+2*M,zero);
   assert.equal(r.balls,2);assert.match(chat(g,'!아이템').text,/드래곤볼 3개\n/);
 });
 
